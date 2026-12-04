@@ -1,0 +1,58 @@
+# Folder cache & build otomatis Unity (hanya di root proyek)
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+
+# Recovery scene sementara Unity
+/Assets/_Recovery/
+/Assets/_Recovery.meta
+
+# Pengaturan Asset Store & paket lokal sementara
+/[Aa]ssets/AssetStoreTools*
+/[Aa]ssets/Plugins/Editor/JetBrains*
+
+# File IDE Visual Studio / Rider / VS Code
+.vs/
+.vscode/
+.idea/
+.vsconfig
+ExportedObj/
+.consulo/
+*.csproj
+*.unityproj
+*.sln
+*.slnx
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+
+# File metadata tambahan dari file yang diabaikan
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+
+# Crash reports & build files
+sysinfo.txt
+*.apk
+*.aab
+*.unitypackage
+*.app
+
+# OS generated files
+.DS_Store
+Thumbs.db
+Desktop.ini
