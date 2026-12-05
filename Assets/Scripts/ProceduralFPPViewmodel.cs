@@ -115,6 +115,9 @@ public class ProceduralFPPViewmodel : MonoBehaviour
     private Transform _leftArmPivot;
     private Transform _rightArmPivot;
     private Transform _weaponMount;
+    private GameObject _leftArmMeshObj;
+    private GameObject _rightArmMeshObj;
+    private bool _handsVisible = true;
 
     private Transform _legsRig;
     private Transform _leftLegPivot;
@@ -152,6 +155,38 @@ public class ProceduralFPPViewmodel : MonoBehaviour
     public Transform RightArmPivot => _rightArmPivot;
     public Transform LeftLegPivot => _leftLegPivot;
     public Transform RightLegPivot => _rightLegPivot;
+    public bool HandsVisible => _handsVisible;
+
+    /// <summary>
+    /// Menyembunyikan atau menampilkan mesh lengan & tangan FPP tanpa mematikan WeaponMount,
+    /// sehingga saat memegang alat hanya model 3D alatnya saja yang tampil.
+    /// </summary>
+    public void SetHandsVisible(bool visible)
+    {
+        _handsVisible = visible;
+
+        if (_rightArmMeshObj == null && _rightArmPivot != null)
+        {
+            Transform t = _rightArmPivot.Find("RightArmHandMesh");
+            if (t != null) _rightArmMeshObj = t.gameObject;
+        }
+
+        if (_leftArmMeshObj == null && _leftArmPivot != null)
+        {
+            Transform t = _leftArmPivot.Find("LeftArmHandMesh");
+            if (t != null) _leftArmMeshObj = t.gameObject;
+        }
+
+        if (_rightArmMeshObj != null && _rightArmMeshObj.activeSelf != visible)
+        {
+            _rightArmMeshObj.SetActive(visible);
+        }
+
+        if (_leftArmMeshObj != null && _leftArmMeshObj.activeSelf != visible)
+        {
+            _leftArmMeshObj.SetActive(visible);
+        }
+    }
 
     private void Awake()
     {
@@ -177,6 +212,12 @@ public class ProceduralFPPViewmodel : MonoBehaviour
     {
         if (playerRoot == null || mainCamera == null)
             return;
+
+        if (!GameMenuController.IsGameplayActive)
+        {
+            _prevPlayerWorldPos = playerRoot.position;
+            return;
+        }
 
         float dt = Time.deltaTime;
         if (dt <= 0.000001f)
@@ -396,12 +437,20 @@ public class ProceduralFPPViewmodel : MonoBehaviour
         armMesh.name = "Mesh_LowPoly_" + sideLabel + "ArmHand";
         RegisterRuntimeMesh(armMesh);
 
-        CreateCustomMeshObject(
+        GameObject meshObj = CreateCustomMeshObject(
             sideLabel + "ArmHandMesh",
             pivot,
             armMesh,
             materials,
             shadowMode);
+
+        if (sideSign < 0f) _leftArmMeshObj = meshObj;
+        else _rightArmMeshObj = meshObj;
+
+        if (meshObj != null)
+        {
+            meshObj.SetActive(_handsVisible);
+        }
 
         return pivot;
     }
@@ -1315,6 +1364,8 @@ public class ProceduralFPPViewmodel : MonoBehaviour
         _leftArmPivot = null;
         _rightArmPivot = null;
         _weaponMount = null;
+        _leftArmMeshObj = null;
+        _rightArmMeshObj = null;
         _legsRig = null;
         _leftLegPivot = null;
         _rightLegPivot = null;

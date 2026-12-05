@@ -1,32 +1,142 @@
-using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
+/// <summary>
+/// Sistem rotasi kamera First-Person (FPP) yang memisahkan sumbu putar secara bersih:
+/// - Rotasi Kiri/Kanan (Yaw / Sumbu Y)  -> diterapkan HANYA pada badan utama Player agar kapsul/tabung
+///   karakter selalu berdiri tegak lurus (tidak pernah ikut miring saat menunduk atau mendongak).
+/// - Rotasi Atas/Bawah (Pitch / Sumbu X) -> diterapkan HANYA pada Main Camera.
+/// </summary>
 public class MouseMovement : MonoBehaviour
 {
-    public float mouseSensitivity = 100f;
+    [Header("Sensitivitas & Batas Sudut Pandang")]
+    public float mouseSensitivity = 500f;
+    public float topClamp = -89f;
+    public float bottomClamp = 89f;
 
-    float xRotation = 0f;
-    float yRotation = 0f;
+    [Header("Referensi Otomatis (Opsional)")]
+    [SerializeField] private Transform playerBody;
+    [SerializeField] private Transform cameraTransform;
 
-    public float topClamp = -90f;
-    public float bottomClamp = 90f;
+    private float xRotation = 0f;
+    private float yRotation = 0f;
 
-    void Start()
+    private void Awake()
     {
-        Cursor.lockState = CursorLockMode.Locked;
+        ResolveTransforms();
+        NormalisasiRotasiAwal();
+        mouseSensitivity = GameSettings.MouseSensitivity;
     }
 
-    void Update()
+    private void OnEnable()
     {
-        float mouseX = Input.GetAxis("Mouse X") * mouseSensitivity * Time.deltaTime;
-        float mouseY = Input.GetAxis("Mouse Y") * mouseSensitivity * Time.deltaTime;
+        GameSettings.OnSettingsChanged -= SinkronkanSensitivitas;
+        GameSettings.OnSettingsChanged += SinkronkanSensitivitas;
+        SinkronkanSensitivitas();
+    }
 
-        xRotation -= mouseY;
+    private void OnDisable()
+    {
+        GameSettings.OnSettingsChanged -= SinkronkanSensitivitas;
+    }
+
+    private void Start()
+    {
+        mouseSensitivity = GameSettings.MouseSensitivity;
+        if (GameMenuController.IsGameplayActive)
+        {
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+        }
+        ResolveTransforms();
+    }
+
+    private void SinkronkanSensitivitas()
+    {
+        mouseSensitivity = GameSettings.MouseSensitivity;
+    }
+
+    private void Update()
+    {
+        if (!GameMenuController.IsGameplayActive)
+            return;
+
+        if (playerBody == null || cameraTransform == null)
+        {
+            ResolveTransforms();
+            if (playerBody == null || cameraTransform == null) return;
+        }
+
+        Vector2 mouseInput = BacaInputMouse();
+        float mouseX = mouseInput.x * mouseSensitivity * Time.deltaTime;
+        float mouseY = mouseInput.y * mouseSensitivity * Time.deltaTime;
+
+        float minPitch = Mathf.Min(topClamp, bottomClamp);
+        float maxPitch = Mathf.Max(topClamp, bottomClamp);
+        minPitch = Mathf.Max(-89.5f, minPitch);
+        maxPitch = Mathf.Min(89.5f, maxPitch);
+
+        xRotation = Mathf.Clamp(xRotation - mouseY, minPitch, maxPitch);
         yRotation += mouseX;
 
-        xRotation = Mathf.Clamp(xRotation, -90f, 90f);
+        // Badan karakter HANYA berputar horizontal (tetap 100% tegak lurus terhadap tanah)
+        playerBody.rotation = Quaternion.Euler(0f, yRotation, 0f);
 
-        transform.localRotation = Quaternion.Euler(xRotation, yRotation, 0f);
+        // Kamera HANYA menunduk / mendongak secara lokal
+        cameraTransform.localRotation = Quaternion.Euler(xRotation, 0f, 0f);
+    }
+
+    public void ResolveTransforms()
+    {
+        if (playerBody == null)
+        {
+            CharacterController cc = GetComponent<CharacterController>();
+            if (cc == null) cc = GetComponentInParent<CharacterController>();
+            playerBody = cc != null ? cc.transform : transform;
+        }
+
+        if (cameraTransform == null)
+        {
+            Camera cam = playerBody.GetComponentInChildren<Camera>();
+            if (cam == null) cam = Camera.main;
+            if (cam != null) cameraTransform = cam.transform;
+        }
+    }
+
+    private void NormalisasiRotasiAwal()
+    {
+        if (playerBody != null)
+        {
+            yRotation = playerBody.eulerAngles.y;
+            // Pastikan badan Player tegak lurus sejak frame pertama
+            playerBody.rotation = Quaternion.Euler(0f, yRotation, 0f);
+        }
+
+        if (cameraTransform != null)
+        {
+            float camPitch = cameraTransform.localEulerAngles.x;
+            if (camPitch > 180f) camPitch -= 360f;
+            xRotation = Mathf.Clamp(camPitch, -89f, 89f);
+            cameraTransform.localRotation = Quaternion.Euler(xRotation, 0f, 0f);
+        }
+    }
+
+    private static Vector2 BacaInputMouse()
+    {
+        float mx = Input.GetAxis("Mouse X");
+        float my = Input.GetAxis("Mouse Y");
+
+#if ENABLE_INPUT_SYSTEM
+        if (Mathf.Abs(mx) < 0.0001f && Mathf.Abs(my) < 0.0001f && Mouse.current != null)
+        {
+            Vector2 delta = Mouse.current.delta.ReadValue() * 0.05f;
+            mx = delta.x;
+            my = delta.y;
+        }
+#endif
+
+        return new Vector2(mx, my);
     }
 }

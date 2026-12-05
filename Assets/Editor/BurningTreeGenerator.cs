@@ -221,75 +221,100 @@ public static class BurningTreeGenerator
         ParticleSystem ps = asapObj.AddComponent<ParticleSystem>();
         ParticleSystemRenderer psRenderer = asapObj.GetComponent<ParticleSystemRenderer>();
 
-        // Main Module: asap hitam tebal yang membubung tinggi ke langit
+        // Main Module: asap hitam sangat tebal yang membubung & menjalar tinggi ke langit
         ParticleSystem.MainModule main = ps.main;
         main.loop = true;
         main.playOnAwake = true;
         main.simulationSpace = ParticleSystemSimulationSpace.World;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(5.0f, 6.5f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(1.4f, 2.4f);
-        main.startSize = new ParticleSystem.MinMaxCurve(0.9f, 1.4f);
+        main.startLifetime = new ParticleSystem.MinMaxCurve(9.5f, 13.0f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(2.2f, 3.5f);
+        main.startSize = new ParticleSystem.MinMaxCurve(2.0f, 3.4f);
         main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
-        main.gravityModifier = -0.08f;
-        main.maxParticles = 300;
+        main.gravityModifier = -0.10f;
+        main.maxParticles = 1100;
         main.startColor = new ParticleSystem.MinMaxGradient(
-            new Color(0.08f, 0.08f, 0.09f, 0.72f),
-            new Color(0.16f, 0.16f, 0.18f, 0.60f)
+            new Color(0.06f, 0.06f, 0.07f, 0.94f),
+            new Color(0.16f, 0.16f, 0.18f, 0.88f)
         );
 
-        // Emission Module: kepulan tebal
+        // Emission Module: kepulan rapat & tebal tanpa putus
         ParticleSystem.EmissionModule emission = ps.emission;
         emission.enabled = true;
-        emission.rateOverTime = 22f;
+        emission.rateOverTime = 62f;
 
-        // Shape Module: pancaran ke atas (+Y) melebar saat membubung tinggi
+        // Shape Module: kolom vertikal mengarah ke atas (+Y)
         ParticleSystem.ShapeModule shape = ps.shape;
         shape.enabled = true;
-        shape.shapeType = ParticleSystemShapeType.Cone;
-        shape.radius = 0.45f;
-        shape.angle = 14f;
+        shape.shapeType = ParticleSystemShapeType.ConeVolume;
+        shape.radius = 0.65f;
+        shape.angle = 6.5f;
+        shape.length = 2.0f;
+        shape.radiusThickness = 0.85f;
         shape.rotation = new Vector3(-90f, 0f, 0f);
 
-        // Color over Lifetime: fade-in mulus dari tajuk api, pekat di tengah, memudar di langit
+        // Velocity over Lifetime: tarikan udara panas ke atas + hembusan angin halus di ketinggian
+        ParticleSystem.VelocityOverLifetimeModule vol = ps.velocityOverLifetime;
+        vol.enabled = true;
+        vol.space = ParticleSystemSimulationSpace.World;
+        vol.x = new ParticleSystem.MinMaxCurve(1.0f, new AnimationCurve(new Keyframe(0f, 0f), new Keyframe(0.35f, 0.35f), new Keyframe(1f, 1.35f)));
+        vol.y = new ParticleSystem.MinMaxCurve(1.0f, new AnimationCurve(new Keyframe(0f, 1.4f), new Keyframe(0.45f, 3.4f), new Keyframe(1f, 4.2f)));
+        vol.z = new ParticleSystem.MinMaxCurve(1.0f, new AnimationCurve(new Keyframe(0f, 0f), new Keyframe(0.40f, 0.20f), new Keyframe(1f, 0.85f)));
+
+        // Color over Lifetime: sangat pekat sepanjang kepulan & memudar halus di puncak langit
         ParticleSystem.ColorOverLifetimeModule colorOverLifetime = ps.colorOverLifetime;
         colorOverLifetime.enabled = true;
         Gradient smokeGradient = new Gradient();
         smokeGradient.SetKeys(
             new GradientColorKey[]
             {
-                new GradientColorKey(Color.white, 0.0f),
-                new GradientColorKey(new Color(0.85f, 0.85f, 0.85f), 1.0f)
+                new GradientColorKey(new Color(0.85f, 0.78f, 0.72f), 0.0f),
+                new GradientColorKey(new Color(0.92f, 0.92f, 0.94f), 0.22f),
+                new GradientColorKey(Color.white, 1.0f)
             },
             new GradientAlphaKey[]
             {
                 new GradientAlphaKey(0.0f, 0.0f),
-                new GradientAlphaKey(1.0f, 0.12f),
-                new GradientAlphaKey(0.85f, 0.65f),
+                new GradientAlphaKey(0.96f, 0.08f),
+                new GradientAlphaKey(0.92f, 0.50f),
+                new GradientAlphaKey(0.78f, 0.76f),
                 new GradientAlphaKey(0.0f, 1.0f)
             }
         );
         colorOverLifetime.color = new ParticleSystem.MinMaxGradient(smokeGradient);
 
-        // Size over Lifetime: gumpalan asap mengembang makin besar saat membubung ke atas
+        // Size over Lifetime: gumpalan asap makin besar & menyatu tebal saat menjalar ke atas
         ParticleSystem.SizeOverLifetimeModule sizeOverLifetime = ps.sizeOverLifetime;
         sizeOverLifetime.enabled = true;
         AnimationCurve expandCurve = new AnimationCurve(
-            new Keyframe(0.0f, 0.35f, 0f, 0.85f),
-            new Keyframe(0.5f, 0.72f, 0.65f, 0.65f),
-            new Keyframe(1.0f, 1.0f, 0.4f, 0f)
+            new Keyframe(0.0f, 0.52f, 0f, 1.15f),
+            new Keyframe(0.35f, 1.15f, 1.35f, 1.35f),
+            new Keyframe(0.75f, 2.05f, 1.65f, 1.65f),
+            new Keyframe(1.0f, 2.75f, 1.10f, 0f)
         );
-        sizeOverLifetime.size = new ParticleSystem.MinMaxCurve(2.8f, expandCurve);
+        sizeOverLifetime.size = new ParticleSystem.MinMaxCurve(1.0f, expandCurve);
 
-        // Rotation & Noise: gerakan kepulan organik ditiup angin
+        // Rotation & Noise: efek meliuk / menjalar organik makin lebar di udara atas
         ParticleSystem.RotationOverLifetimeModule rotationOverLifetime = ps.rotationOverLifetime;
         rotationOverLifetime.enabled = true;
-        rotationOverLifetime.z = new ParticleSystem.MinMaxCurve(-0.4f, 0.4f);
+        rotationOverLifetime.z = new ParticleSystem.MinMaxCurve(-0.55f, 0.55f);
 
         ParticleSystem.NoiseModule noise = ps.noise;
         noise.enabled = true;
-        noise.strength = 0.25f;
-        noise.frequency = 0.35f;
-        noise.scrollSpeed = 0.2f;
+        noise.separateAxes = true;
+        noise.quality = ParticleSystemNoiseQuality.High;
+        noise.frequency = 0.16f;
+        noise.scrollSpeed = 0.26f;
+        noise.damping = true;
+        noise.octaveCount = 2;
+        AnimationCurve liukHorizontal = new AnimationCurve(
+            new Keyframe(0.0f, 0.12f),
+            new Keyframe(0.30f, 0.85f),
+            new Keyframe(0.70f, 2.10f),
+            new Keyframe(1.0f, 3.25f)
+        );
+        noise.strengthX = new ParticleSystem.MinMaxCurve(1.0f, liukHorizontal);
+        noise.strengthY = new ParticleSystem.MinMaxCurve(0.45f);
+        noise.strengthZ = new ParticleSystem.MinMaxCurve(1.0f, liukHorizontal);
 
         if (particleMaterial != null)
         {

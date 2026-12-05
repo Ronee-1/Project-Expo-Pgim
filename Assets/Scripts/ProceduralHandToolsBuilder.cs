@@ -1,0 +1,446 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+/// <summary>
+/// Generator model 3D Low-Poly Flat-Shaded untuk ketiga peralatan tangan pemain:
+/// 1. APAR (Tabung pemadam merah, katup metalik, tuas genggam, selang & corong semprot hitam)
+/// 2. Cangkul (Gagang kayu panjang, kolong besi tempa, & mata cangkul baja miring tajam)
+/// 3. Jaring (Gagang tongkat kayu, simpang Y & bingkai lingkaran logam, serta kantong jaring 3D berlubang)
+/// Seluruh material memakai shader URP Lit sehingga bebas masalah missing/pink shader.
+/// </summary>
+public static class ProceduralHandToolsBuilder
+{
+    public static GameObject BuatModel3DTool(JenisItemTangan jenis, Transform parent)
+    {
+        switch (jenis)
+        {
+            case JenisItemTangan.AparPemadam:
+                return BuatModelApar(parent);
+            case JenisItemTangan.Cangkul:
+                return BuatModelCangkul(parent);
+            case JenisItemTangan.Jaring:
+                return BuatModelJaring(parent);
+            default:
+                return null;
+        }
+    }
+
+    // =========================================================================
+    // 1. MODEL 3D APAR PEMADAM
+    // =========================================================================
+
+    private static GameObject BuatModelApar(Transform parent)
+    {
+        GameObject root = new GameObject("Tool3D_APAR");
+        if (parent != null) root.transform.SetParent(parent, false);
+        // Posisi pas di genggaman tangan kanan FPP menghadap ke depan
+        root.transform.localPosition = new Vector3(0.03f, -0.10f, 0.14f);
+        root.transform.localRotation = Quaternion.Euler(8f, -8f, 0f);
+        root.transform.localScale = Vector3.one;
+
+        FlatMeshBuilder b = new FlatMeshBuilder(3);
+        const int SUB_MERAH = 0;
+        const int SUB_HITAM = 1;
+        const int SUB_PERAK = 2;
+
+        // Tabung utama silinder segi-10 vertikal
+        Vector3[] rBot = BuatCincin(new Vector3(0f, -0.18f, 0f), 0.064f, 10);
+        Vector3[] rMid = BuatCincin(new Vector3(0f, 0.08f, 0f), 0.064f, 10);
+        Vector3[] rBah = BuatCincin(new Vector3(0f, 0.14f, 0f), 0.052f, 10);
+        Vector3[] rTop = BuatCincin(new Vector3(0f, 0.17f, 0f), 0.024f, 10);
+
+        b.TambahTutup(rBot, Vector3.down, SUB_HITAM);
+        // Sabuk alas hitam tipis
+        Vector3[] rAlas = BuatCincin(new Vector3(0f, -0.15f, 0f), 0.066f, 10);
+        b.TambahSabuk(rBot, rAlas, SUB_HITAM);
+        b.TambahSabuk(rAlas, rMid, SUB_MERAH);
+        b.TambahSabuk(rMid, rBah, SUB_MERAH);
+        b.TambahSabuk(rBah, rTop, SUB_MERAH);
+        b.TambahTutup(rTop, Vector3.up, SUB_MERAH);
+
+        // Leher katup logam perak + manometer kecil
+        Vector3[] v0 = BuatCincin(new Vector3(0f, 0.17f, 0f), 0.020f, 8);
+        Vector3[] v1 = BuatCincin(new Vector3(0f, 0.225f, 0f), 0.020f, 8);
+        b.TambahSabuk(v0, v1, SUB_PERAK);
+        b.TambahTutup(v1, Vector3.up, SUB_PERAK);
+
+        // Tuas genggam bawah & tuas tekan atas (mengarah ke belakang -Z agar pas digenggam)
+        b.TambahBalokTerarah(new Vector3(0f, 0.205f, 0f), new Vector3(0f, 0.19f, -0.11f), 0.016f, 0.009f, SUB_HITAM);
+        b.TambahBalokTerarah(new Vector3(0f, 0.225f, 0.005f), new Vector3(0f, 0.245f, -0.105f), 0.016f, 0.008f, SUB_PERAK);
+
+        // Selang karet melengkung ke depan (+Z) & corong semprot melebar
+        Vector3 h0 = new Vector3(0f, 0.205f, 0.018f);
+        Vector3 h1 = new Vector3(0.015f, 0.185f, 0.095f);
+        Vector3 h2 = new Vector3(0.010f, 0.145f, 0.165f);
+        b.TambahPipaSegmen(h0, h1, 0.011f, 0.011f, 6, SUB_HITAM);
+        b.TambahPipaSegmen(h1, h2, 0.011f, 0.012f, 6, SUB_HITAM);
+
+        // Corong semprot APAR (Nozzle Horn) menghadap depan (+Z)
+        Vector3 corongPangkal = h2;
+        Vector3 corongUjung = h2 + new Vector3(-0.005f, -0.01f, 0.115f);
+        b.TambahPipaSegmen(corongPangkal, corongUjung, 0.013f, 0.034f, 8, SUB_HITAM);
+
+        PasangKomponenMesh(
+            root,
+            b.Bangun("Mesh_Tool_APAR"),
+            new Material[]
+            {
+                BuatMat("Mat_AparMerah", new Color(0.86f, 0.14f, 0.12f, 1f), 0.35f),
+                BuatMat("Mat_AparHitam", new Color(0.13f, 0.14f, 0.16f, 1f), 0.18f),
+                BuatMat("Mat_AparPerak", new Color(0.78f, 0.81f, 0.85f, 1f), 0.55f)
+            }
+        );
+
+        return root;
+    }
+
+    // =========================================================================
+    // 2. MODEL 3D CANGKUL
+    // =========================================================================
+
+    private static GameObject BuatModelCangkul(Transform parent)
+    {
+        GameObject root = new GameObject("Tool3D_Cangkul");
+        if (parent != null) root.transform.SetParent(parent, false);
+        root.transform.localPosition = new Vector3(0.04f, -0.14f, 0.08f);
+        root.transform.localRotation = Quaternion.Euler(38f, -12f, 6f);
+        root.transform.localScale = Vector3.one;
+
+        FlatMeshBuilder b = new FlatMeshBuilder(3);
+        const int SUB_KAYU = 0;
+        const int SUB_BESI = 1;
+        const int SUB_TAJAM = 2;
+
+        // Gagang kayu panjang dari bawah genggaman ke atas-depan
+        Vector3 gBawah = new Vector3(0f, -0.16f, -0.04f);
+        Vector3 gTengah = new Vector3(0f, 0.16f, 0.04f);
+        Vector3 gUjung = new Vector3(0f, 0.50f, 0.12f);
+
+        b.TambahPipaSegmen(gBawah, gTengah, 0.021f, 0.022f, 7, SUB_KAYU);
+        b.TambahPipaSegmen(gTengah, gUjung, 0.022f, 0.024f, 7, SUB_KAYU);
+
+        // Kolong cincin pengikat besi tempa di ujung gagang
+        Vector3 kAwal = Vector3.Lerp(gTengah, gUjung, 0.86f);
+        Vector3 kAkhir = gUjung + new Vector3(0f, 0.035f, 0.01f);
+        b.TambahPipaSegmen(kAwal, kAkhir, 0.030f, 0.031f, 8, SUB_BESI);
+
+        // Leher & Daun Mata Cangkul Baja Lebar (menekuk ~72 derajat ke arah depan-bawah agar khas cangkul)
+        Vector3 pangkalMata = Vector3.Lerp(kAwal, kAkhir, 0.65f) + new Vector3(0f, 0f, 0.02f);
+        Vector3 tengahMata = pangkalMata + new Vector3(0f, -0.065f, 0.135f);
+        Vector3 batasTajam = tengahMata + new Vector3(0f, -0.045f, 0.085f);
+        Vector3 ujungTajam = batasTajam + new Vector3(0f, -0.018f, 0.032f);
+
+        b.TambahPelatMataCangkul(pangkalMata, tengahMata, 0.075f, 0.155f, 0.014f, 0.010f, SUB_BESI);
+        b.TambahPelatMataCangkul(tengahMata, batasTajam, 0.155f, 0.168f, 0.010f, 0.007f, SUB_BESI);
+        // Ujung mata cangkul baja perak tajam
+        b.TambahPelatMataCangkul(batasTajam, ujungTajam, 0.168f, 0.172f, 0.007f, 0.002f, SUB_TAJAM);
+
+        PasangKomponenMesh(
+            root,
+            b.Bangun("Mesh_Tool_Cangkul"),
+            new Material[]
+            {
+                BuatMat("Mat_GagangKayuCangkul", new Color(0.52f, 0.34f, 0.18f, 1f), 0.15f),
+                BuatMat("Mat_BesiCangkul", new Color(0.22f, 0.24f, 0.27f, 1f), 0.30f),
+                BuatMat("Mat_MataTajamCangkul", new Color(0.76f, 0.79f, 0.83f, 1f), 0.55f)
+            }
+        );
+
+        return root;
+    }
+
+    // =========================================================================
+    // 3. MODEL 3D JARING (TONGKAT + BINGKAI LINGKARAN + KANTONG JARING BERLUBANG)
+    // =========================================================================
+
+    private static GameObject BuatModelJaring(Transform parent)
+    {
+        GameObject root = new GameObject("Tool3D_Jaring");
+        if (parent != null) root.transform.SetParent(parent, false);
+        root.transform.localPosition = new Vector3(0.05f, -0.13f, 0.10f);
+        root.transform.localRotation = Quaternion.Euler(44f, -10f, 4f);
+        root.transform.localScale = Vector3.one;
+
+        FlatMeshBuilder b = new FlatMeshBuilder(3);
+        const int SUB_GAGANG = 0;
+        const int SUB_BINGKAI = 1;
+        const int SUB_TALI_JARING = 2;
+
+        // 1. Gagang tongkat panjang
+        Vector3 pBawah = new Vector3(0f, -0.18f, 0f);
+        Vector3 pAtas = new Vector3(0f, 0.36f, 0f);
+        b.TambahPipaSegmen(pBawah, pAtas, 0.018f, 0.017f, 7, SUB_GAGANG);
+
+        // 2. Konektor Y & Bingkai Lingkaran (Hoop) di bidang X-Y menghadap depan (+Z)
+        Vector3 pusatHoop = new Vector3(0f, 0.62f, 0f);
+        float radiusX = 0.20f;
+        float radiusY = 0.23f;
+        const int segHoop = 14;
+
+        Vector3[] titikHoop = new Vector3[segHoop];
+        for (int i = 0; i < segHoop; i++)
+        {
+            float rad = (i * Mathf.PI * 2f / segHoop) - (Mathf.PI * 0.5f);
+            titikHoop[i] = pusatHoop + new Vector3(Mathf.Cos(rad) * radiusX, Mathf.Sin(rad) * radiusY, 0f);
+        }
+
+        // Sambungan cabang Y dari ujung gagang ke bawah bingkai lingkaran
+        b.TambahPipaSegmen(pAtas, titikHoop[0] + new Vector3(-0.04f, 0.01f, 0f), 0.013f, 0.011f, 5, SUB_BINGKAI);
+        b.TambahPipaSegmen(pAtas, titikHoop[0] + new Vector3(0.04f, 0.01f, 0f), 0.013f, 0.011f, 5, SUB_BINGKAI);
+
+        for (int i = 0; i < segHoop; i++)
+        {
+            int next = (i + 1) % segHoop;
+            b.TambahPipaSegmen(titikHoop[i], titikHoop[next], 0.011f, 0.011f, 5, SUB_BINGKAI);
+        }
+
+        // 3. Kantong Anyaman Jaring 3D Berlubang (cincin-cincin tali + rusuk memanjang ke belakang -Z)
+        int jumlahCincinKantong = 4;
+        Vector3[][] cincinJaring = new Vector3[jumlahCincinKantong + 1][];
+        cincinJaring[0] = titikHoop;
+
+        for (int L = 1; L <= jumlahCincinKantong; L++)
+        {
+            float t = L / (float)jumlahCincinKantong;
+            float skalaR = Mathf.Lerp(1.0f, 0.28f, t * t);
+            float kedalamanZ = -Mathf.Sin(t * Mathf.PI * 0.5f) * 0.34f;
+            float turunY = -t * 0.06f; // Sedikit menjuntai alami karena gravitasi
+
+            cincinJaring[L] = new Vector3[segHoop];
+            for (int i = 0; i < segHoop; i++)
+            {
+                float rad = (i * Mathf.PI * 2f / segHoop) - (Mathf.PI * 0.5f) + (L * 0.12f);
+                cincinJaring[L][i] = pusatHoop + new Vector3(
+                    Mathf.Cos(rad) * radiusX * skalaR,
+                    Mathf.Sin(rad) * radiusY * skalaR + turunY,
+                    kedalamanZ
+                );
+            }
+
+            // Cincin tali melingkar
+            for (int i = 0; i < segHoop; i++)
+            {
+                int next = (i + 1) % segHoop;
+                b.TambahPipaSegmen(cincinJaring[L][i], cincinJaring[L][next], 0.0042f, 0.0042f, 4, SUB_TALI_JARING);
+            }
+        }
+
+        // Tali silang diagonal pembentuk mata jaring (diamond mesh)
+        Vector3 ujungKantong = pusatHoop + new Vector3(0f, -0.07f, -0.37f);
+        for (int L = 0; L < jumlahCincinKantong; L++)
+        {
+            for (int i = 0; i < segHoop; i++)
+            {
+                int next = (i + 1) % segHoop;
+                b.TambahPipaSegmen(cincinJaring[L][i], cincinJaring[L + 1][i], 0.0040f, 0.0038f, 4, SUB_TALI_JARING);
+                if (i % 2 == 0)
+                {
+                    b.TambahPipaSegmen(cincinJaring[L][i], cincinJaring[L + 1][next], 0.0034f, 0.0034f, 4, SUB_TALI_JARING);
+                }
+            }
+        }
+
+        // Simpul penutup ujung kantong jaring
+        for (int i = 0; i < segHoop; i += 2)
+        {
+            b.TambahPipaSegmen(cincinJaring[jumlahCincinKantong][i], ujungKantong, 0.0038f, 0.0035f, 4, SUB_TALI_JARING);
+        }
+
+        PasangKomponenMesh(
+            root,
+            b.Bangun("Mesh_Tool_Jaring"),
+            new Material[]
+            {
+                BuatMat("Mat_GagangJaring", new Color(0.62f, 0.46f, 0.25f, 1f), 0.16f),
+                BuatMat("Mat_BingkaiJaring", new Color(0.18f, 0.36f, 0.42f, 1f), 0.38f),
+                BuatMat("Mat_TaliJaring", new Color(0.86f, 0.92f, 0.88f, 1f), 0.12f)
+            }
+        );
+
+        return root;
+    }
+
+    private static void PasangKomponenMesh(GameObject go, Mesh mesh, Material[] mats)
+    {
+        MeshFilter mf = go.AddComponent<MeshFilter>();
+        MeshRenderer mr = go.AddComponent<MeshRenderer>();
+        mf.sharedMesh = mesh;
+        mr.sharedMaterials = mats;
+        mr.shadowCastingMode = ShadowCastingMode.Off;
+        mr.receiveShadows = true;
+    }
+
+    private static Material BuatMat(string nama, Color warna, float smoothness)
+    {
+        Shader sh = Shader.Find("Universal Render Pipeline/Lit");
+        if (sh == null) sh = Shader.Find("Universal Render Pipeline/Simple Lit");
+        if (sh == null) sh = Shader.Find("Standard");
+
+        Material mat = new Material(sh) { name = nama };
+        if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", warna);
+        if (mat.HasProperty("_Color")) mat.SetColor("_Color", warna);
+        if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
+        return mat;
+    }
+
+    private static Vector3[] BuatCincin(Vector3 pusat, float radius, int segmen)
+    {
+        Vector3[] r = new Vector3[segmen];
+        for (int i = 0; i < segmen; i++)
+        {
+            float a = i * Mathf.PI * 2f / segmen;
+            r[i] = pusat + new Vector3(Mathf.Cos(a) * radius, 0f, Mathf.Sin(a) * radius);
+        }
+        return r;
+    }
+
+    // =========================================================================
+    // HELPER FLAT-SHADED MESH BUILDER
+    // =========================================================================
+
+    private sealed class FlatMeshBuilder
+    {
+        private readonly List<Vector3> _verts = new List<Vector3>(512);
+        private readonly List<Vector3> _norms = new List<Vector3>(512);
+        private readonly List<Vector2> _uvs = new List<Vector2>(512);
+        private readonly List<int>[] _tris;
+
+        public FlatMeshBuilder(int submeshes)
+        {
+            _tris = new List<int>[submeshes];
+            for (int i = 0; i < submeshes; i++) _tris[i] = new List<int>(256);
+        }
+
+        public void TambahSegitiga(Vector3 a, Vector3 b, Vector3 c, int sub)
+        {
+            Vector3 n = Vector3.Cross(b - a, c - a);
+            if (n.sqrMagnitude < 1e-9f) return;
+            n.Normalize();
+
+            int idx = _verts.Count;
+            _verts.Add(a); _verts.Add(b); _verts.Add(c);
+            _norms.Add(n); _norms.Add(n); _norms.Add(n);
+            _uvs.Add(Vector2.zero); _uvs.Add(Vector2.right); _uvs.Add(Vector2.up);
+            _tris[sub].Add(idx); _tris[sub].Add(idx + 1); _tris[sub].Add(idx + 2);
+        }
+
+        public void TambahQuad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, int sub)
+        {
+            TambahSegitiga(a, b, c, sub);
+            TambahSegitiga(a, c, d, sub);
+        }
+
+        public void TambahSabuk(Vector3[] bawah, Vector3[] atas, int sub)
+        {
+            int n = bawah.Length;
+            for (int i = 0; i < n; i++)
+            {
+                int next = (i + 1) % n;
+                TambahSegitiga(bawah[i], atas[i], atas[next], sub);
+                TambahSegitiga(bawah[i], atas[next], bawah[next], sub);
+            }
+        }
+
+        public void TambahTutup(Vector3[] ring, Vector3 targetNormal, int sub)
+        {
+            Vector3 c = Vector3.zero;
+            for (int i = 0; i < ring.Length; i++) c += ring[i];
+            c /= ring.Length;
+
+            for (int i = 0; i < ring.Length; i++)
+            {
+                int next = (i + 1) % ring.Length;
+                Vector3 cross = Vector3.Cross(ring[i] - c, ring[next] - c);
+                if (Vector3.Dot(cross, targetNormal) >= 0f)
+                    TambahSegitiga(c, ring[i], ring[next], sub);
+                else
+                    TambahSegitiga(c, ring[next], ring[i], sub);
+            }
+        }
+
+        public void TambahPipaSegmen(Vector3 awal, Vector3 akhir, float rAwal, float rAkhir, int sisi, int sub)
+        {
+            Vector3 dir = akhir - awal;
+            if (dir.sqrMagnitude < 1e-7f) return;
+            dir.Normalize();
+
+            Vector3 kanan = Vector3.Cross(dir, Vector3.up);
+            if (kanan.sqrMagnitude < 0.001f) kanan = Vector3.Cross(dir, Vector3.right);
+            kanan.Normalize();
+            Vector3 atas = Vector3.Cross(kanan, dir).normalized;
+
+            Vector3[] rA = new Vector3[sisi];
+            Vector3[] rB = new Vector3[sisi];
+            for (int i = 0; i < sisi; i++)
+            {
+                float rad = i * Mathf.PI * 2f / sisi;
+                Vector3 u = kanan * Mathf.Cos(rad) + atas * Mathf.Sin(rad);
+                rA[i] = awal + u * rAwal;
+                rB[i] = akhir + u * rAkhir;
+            }
+
+            TambahSabuk(rA, rB, sub);
+            TambahTutup(rA, -dir, sub);
+            TambahTutup(rB, dir, sub);
+        }
+
+        public void TambahBalokTerarah(Vector3 awal, Vector3 akhir, float lebarX, float tebalY, int sub)
+        {
+            Vector3 dir = (akhir - awal).normalized;
+            Vector3 kanan = Vector3.Cross(Vector3.up, dir);
+            if (kanan.sqrMagnitude < 0.001f) kanan = Vector3.right;
+            kanan.Normalize();
+            Vector3 atas = Vector3.Cross(dir, kanan).normalized;
+
+            Vector3 hx = kanan * (lebarX * 0.5f);
+            Vector3 hy = atas * (tebalY * 0.5f);
+
+            Vector3[] a = { awal - hx - hy, awal + hx - hy, awal + hx + hy, awal - hx + hy };
+            Vector3[] b = { akhir - hx - hy, akhir + hx - hy, akhir + hx + hy, akhir - hx + hy };
+
+            TambahSabuk(a, b, sub);
+            TambahTutup(a, -dir, sub);
+            TambahTutup(b, dir, sub);
+        }
+
+        public void TambahPelatMataCangkul(
+            Vector3 awal,
+            Vector3 akhir,
+            float lebarAwal,
+            float lebarAkhir,
+            float tebalAwal,
+            float tebalAkhir,
+            int sub)
+        {
+            Vector3 dir = (akhir - awal).normalized;
+            Vector3 kanan = Vector3.right;
+            Vector3 normalPelat = Vector3.Cross(dir, kanan).normalized;
+
+            Vector3 x0 = kanan * (lebarAwal * 0.5f);
+            Vector3 x1 = kanan * (lebarAkhir * 0.5f);
+            Vector3 y0 = normalPelat * (tebalAwal * 0.5f);
+            Vector3 y1 = normalPelat * (tebalAkhir * 0.5f);
+
+            Vector3[] rA = { awal - x0 - y0, awal + x0 - y0, awal + x0 + y0, awal - x0 + y0 };
+            Vector3[] rB = { akhir - x1 - y1, akhir + x1 - y1, akhir + x1 + y1, akhir - x1 + y1 };
+
+            TambahSabuk(rA, rB, sub);
+            TambahTutup(rA, -dir, sub);
+            TambahTutup(rB, dir, sub);
+        }
+
+        public Mesh Bangun(string nama)
+        {
+            Mesh m = new Mesh { name = nama };
+            if (_verts.Count > 65000) m.indexFormat = IndexFormat.UInt32;
+            m.SetVertices(_verts);
+            m.SetNormals(_norms);
+            m.SetUVs(0, _uvs);
+            m.subMeshCount = _tris.Length;
+            for (int i = 0; i < _tris.Length; i++) m.SetTriangles(_tris[i], i);
+            m.RecalculateBounds();
+            return m;
+        }
+    }
+}
