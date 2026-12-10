@@ -41,6 +41,11 @@ public static class GameSystemsSetupEditor
             {
                 Undo.AddComponent<PlayerHotbar>(playerObj);
             }
+
+            if (playerObj.GetComponent<TerrainFirebreakSystem>() == null)
+            {
+                Undo.AddComponent<TerrainFirebreakSystem>(playerObj);
+            }
         }
         else
         {
@@ -59,6 +64,16 @@ public static class GameSystemsSetupEditor
                 pickup.namaItem = "APAR Pemadam";
                 pickup.jenisItem = JenisItemTangan.AparPemadam;
                 pickup.PastikanAdaCollider();
+            }
+        }
+
+        // Pastikan objek RiverWater memiliki trigger collider & komponen WaterHazard
+        GameObject riverObj = GameObject.Find("RiverWater");
+        if (riverObj != null)
+        {
+            if (riverObj.GetComponent<WaterHazard>() == null)
+            {
+                Undo.AddComponent<WaterHazard>(riverObj);
             }
         }
 
@@ -282,6 +297,9 @@ public static class GameSystemsSetupEditor
     private static void RapikanObjekPlayerDiEditor(GameObject playerObj)
     {
         CharacterController cc = playerObj.GetComponent<CharacterController>();
+        Undo.RecordObject(playerObj, "Set Tag Player");
+        playerObj.tag = "Player";
+
         Undo.RecordObject(playerObj.transform, "Tegakkan Rotasi Player");
         Vector3 e = playerObj.transform.eulerAngles;
         playerObj.transform.rotation = Quaternion.Euler(0f, e.y, 0f);
@@ -378,6 +396,37 @@ public static class GameSystemsSetupEditor
             Selection.activeObject = prefabTersimpan;
             EditorGUIUtility.PingObject(prefabTersimpan);
         }
+    }
+
+    [MenuItem("Tools/Buat Titik Api Gambut (PeatFire)")]
+    public static void MenuBuatTitikApiGambut()
+    {
+        Vector3 posisiSpawn = Vector3.zero;
+        SceneView view = SceneView.lastActiveSceneView;
+        if (view != null && view.camera != null)
+        {
+            Ray ray = new Ray(view.camera.transform.position, view.camera.transform.forward);
+            if (Physics.Raycast(ray, out RaycastHit hit, 250f))
+            {
+                posisiSpawn = hit.point;
+            }
+            else
+            {
+                posisiSpawn = view.pivot;
+            }
+        }
+
+        Undo.IncrementCurrentGroup();
+        Undo.SetCurrentGroupName("Buat Titik Api Gambut");
+        int group = Undo.GetCurrentGroup();
+
+        PeatFire gambut = PeatFire.BuatTitikApiGambut("TitikApiGambut", posisiSpawn, Quaternion.identity, null);
+        Undo.RegisterCreatedObjectUndo(gambut.gameObject, "Buat TitikApiGambut");
+
+        Undo.CollapseUndoOperations(group);
+        EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
+        Selection.activeGameObject = gambut.gameObject;
+        EditorGUIUtility.PingObject(gambut.gameObject);
     }
 
     private static void SimpanMaterialPartikelUntukPrefab(ParticleSystem ps, string label)

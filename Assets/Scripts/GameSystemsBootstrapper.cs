@@ -55,6 +55,27 @@ public static class GameSystemsBootstrapper
         if (playerObj == null)
             return;
 
+        // Pastikan objek Player memiliki tag "Player" agar terdeteksi oleh trigger seperti WaterHazard
+        if (!playerObj.CompareTag("Player"))
+        {
+            playerObj.tag = "Player";
+        }
+
+        // Pastikan objek RiverWater memiliki komponen WaterHazard yang ter-reset bersih tiap awal sesi
+        GameObject riverObj = GameObject.Find("RiverWater");
+        if (riverObj != null)
+        {
+            WaterHazard waterHazard = riverObj.GetComponent<WaterHazard>();
+            if (waterHazard == null)
+            {
+                waterHazard = riverObj.AddComponent<WaterHazard>();
+            }
+            else
+            {
+                waterHazard.ResetStatusHazard();
+            }
+        }
+
         // 0. Pastikan struktur karakter (tabung Body, GroundCheck, & rotasi tegak) selalu rapi
         if (movement != null)
         {
@@ -77,7 +98,13 @@ public static class GameSystemsBootstrapper
             stats.ResetSemuaStats();
         }
 
-        // 2. Pastikan PlayerHotbar aktif & langsung membekali APAR, Cangkul, dan Jaring di slot tangan 1-3
+        // 2. Pastikan TerrainFirebreakSystem & PlayerHotbar aktif (menyimpan originalHeights Terrain & membekali APAR, Cangkul, Jaring)
+        TerrainFirebreakSystem firebreakSys = TerrainFirebreakSystem.PastikanTersedia(playerObj);
+        if (firebreakSys != null)
+        {
+            firebreakSys.ResetSesiBaru();
+        }
+
         PlayerHotbar hotbar = playerObj.GetComponent<PlayerHotbar>();
         if (hotbar == null)
         {
@@ -85,11 +112,13 @@ public static class GameSystemsBootstrapper
         }
         hotbar.SiapkanToolsUtamaPemain();
 
-        // 3. Jadikan objek Extinguisher tambahan di dunia tetap bisa diambil ke Slot 4
+        // 3. Jadikan objek Extinguisher & Ember Air tambahan di dunia tetap bisa diambil ke Slot 4
         PasangPickupPadaExtinguisherDiScene();
+        PastikanAdaPickupEmberAirDiDekatPemain(playerObj.transform);
 
-        // Reset counter jumlah api yang dipadamkan di awal sesi / load game
+        // Reset counter jumlah api yang dipadamkan & pulihkan titik PeatFire statis di map tiap awal sesi / load game
         FlammableTree.ResetCounterApiDipadamkan();
+        PeatFire.ResetSemuaApiGambutDiScene();
 
         // 4. Pastikan HUD aktif & tersinkronisasi
         PlayerHUD hud = UnityEngine.Object.FindAnyObjectByType<PlayerHUD>();
@@ -154,5 +183,48 @@ public static class GameSystemsBootstrapper
                 pickup.PastikanAdaCollider();
             }
         }
+    }
+
+    private static void PastikanAdaPickupEmberAirDiDekatPemain(Transform playerTransform)
+    {
+        if (playerTransform == null) return;
+
+        // Cek apakah sudah ada PickupableItem bertipe EmberAir di dunia (yang tidak sedang dipegang)
+        PickupableItem[] semuaPickup = UnityEngine.Object.FindObjectsByType<PickupableItem>();
+        for (int i = 0; i < semuaPickup.Length; i++)
+        {
+            if (semuaPickup[i] != null && semuaPickup[i].jenisItem == JenisItemTangan.EmberAir)
+            {
+                return;
+            }
+        }
+
+        Vector3 arahDepanKanan = (playerTransform.forward * 2.6f + playerTransform.right * 1.2f);
+        Vector3 titikUji = playerTransform.position + arahDepanKanan + Vector3.up * 3.0f;
+        Vector3 posisiTanah = playerTransform.position + arahDepanKanan;
+
+        if (Physics.Raycast(titikUji, Vector3.down, out RaycastHit hit, 12f, ~0, QueryTriggerInteraction.Ignore))
+        {
+            posisiTanah = hit.point + Vector3.up * 0.22f;
+        }
+
+        GameObject emberObj = ProceduralHandToolsBuilder.BuatModelEmberAir(null);
+        emberObj.name = "Pickup_EmberAir_Posko";
+        emberObj.transform.position = posisiTanah;
+        emberObj.transform.rotation = Quaternion.Euler(0f, playerTransform.eulerAngles.y, 0f);
+        emberObj.transform.localScale = Vector3.one * 1.45f;
+
+        PickupableItem pickup = emberObj.AddComponent<PickupableItem>();
+        pickup.namaItem = "Ember Air";
+        pickup.jenisItem = JenisItemTangan.EmberAir;
+        pickup.warnaIkon = new Color(0.28f, 0.78f, 0.98f, 1f);
+        pickup.gunakanMuatan = true;
+        pickup.muatanAwal = 100f;
+        pickup.muatanMaks = 100f;
+        pickup.posisiGenggamLokal = new Vector3(0.04f, -0.15f, 0.14f);
+        pickup.rotasiGenggamEuler = new Vector3(6f, -10f, 0f);
+        pickup.ukuranMaksDiTangan = 0.42f;
+        pickup.SimpanSkalaAsliJikaBelum();
+        pickup.PastikanAdaCollider();
     }
 }

@@ -54,6 +54,13 @@ public class RandomFlammableTreeSpawner : MonoBehaviour
     [SerializeField] private float jarakAntarPohonMinimum = 52f;
     [SerializeField] private float radiusCekRintanganBangunan = 4.2f;
 
+    [Header("Konfigurasi Titik Api Gambut Random (PeatFire)")]
+    [SerializeField] private bool spawnApiGambutRandom = true;
+    [Range(1, 20)]
+    [SerializeField] private int jumlahApiGambutMin = 6;
+    [Range(1, 25)]
+    [SerializeField] private int jumlahApiGambutMaks = 9;
+
     [Header("Dinamika Penyalaan Api Acak Berkala")]
     [SerializeField] private bool nyalakanPohonAcakBerkala = true;
     [SerializeField] private float intervalPenyalaanAcakDetik = 40f;
@@ -64,6 +71,7 @@ public class RandomFlammableTreeSpawner : MonoBehaviour
     [SerializeField] private int nilaiSeedTetap = 12345;
 
     private readonly List<FlammableTree> _pohonHasilSpawn = new List<FlammableTree>();
+    private readonly List<PeatFire> _gambutHasilSpawn = new List<PeatFire>();
     private readonly List<Vector3> _posisiTerpakai = new List<Vector3>();
     private float _timerPenyalaanAcak;
     private int _frameTerakhirSpawn = -100;
@@ -191,6 +199,251 @@ public class RandomFlammableTreeSpawner : MonoBehaviour
         {
             BuatSatuPohonDiTitik(rng, titikTerpilih[i], statusMulaiTerbakar[i], i);
         }
+
+        // 5. Instansiasi titik Api Gambut (PeatFire) bawah tanah secara acak di lahan datar hutan
+        if (spawnApiGambutRandom)
+        {
+            Vector3 arahPandangPlayer = playerTransform != null ? playerTransform.forward : new Vector3(0.7f, 0f, -0.7f);
+            SpawnTitikApiGambutRandom(rng, daftarTerrain, adaPlayer, pusatPlayer, arahPandangPlayer);
+        }
+    }
+
+    private void SpawnTitikApiGambutRandom(
+        System.Random rng,
+        Terrain[] daftarTerrain,
+        bool adaPlayer,
+        Vector3 pusatPlayer,
+        Vector3 arahPandangPlayer)
+    {
+        // Catat posisi PeatFire statis yang sudah dipasang langsung di Scene agar tidak bertumpuk
+        List<Vector3> posisiGambutAktif = new List<Vector3>(16);
+        IReadOnlyList<PeatFire> semuaDiScene = PeatFire.SemuaApiGambut;
+        int jumlahStatisDiMap = 0;
+        if (semuaDiScene != null)
+        {
+            for (int i = 0; i < semuaDiScene.Count; i++)
+            {
+                PeatFire existing = semuaDiScene[i];
+                if (existing != null && !_gambutHasilSpawn.Contains(existing))
+                {
+                    posisiGambutAktif.Add(existing.transform.position);
+                    jumlahStatisDiMap++;
+                }
+            }
+        }
+
+        int minGambut = Mathf.Max(2, Mathf.Min(jumlahApiGambutMin, jumlahApiGambutMaks));
+        int maxGambut = Mathf.Max(minGambut, Mathf.Max(jumlahApiGambutMin, jumlahApiGambutMaks));
+        int targetTotal = rng.Next(minGambut, maxGambut + 1);
+
+        // Jika di Scene sudah ada titik Api Gambut tetap, tambahkan secukupnya (minimal 3 titik acak baru)
+        int targetSpawnBaru = jumlahStatisDiMap > 0
+            ? Mathf.Max(3, targetTotal - jumlahStatisDiMap)
+            : targetTotal;
+
+        Vector3 arahDatar = new Vector3(arahPandangPlayer.x, 0f, arahPandangPlayer.z);
+        if (arahDatar.sqrMagnitude < 0.01f) arahDatar = new Vector3(0.707f, 0f, -0.707f);
+        arahDatar.Normalize();
+
+        for (int i = 0; i < targetSpawnBaru; i++)
+        {
+            Vector3 titikGambut = Vector3.zero;
+            bool dapatTitik = false;
+
+            if (adaPlayer && i < 2 && jumlahStatisDiMap == 0)
+            {
+                // Pastikan 2 titik pertama berada di sektor arah pandang depan pemain (18m - 58m) agar langsung terlihat!
+                dapatTitik = CariTitikGambutDiSektorDepan(rng, daftarTerrain, pusatPlayer, arahDatar, 18f, 58f, posisiGambutAktif, out titikGambut);
+            }
+            else if (adaPlayer && i < 4)
+            {
+                // Titik jarak menengah di sekitar jalur penjelajahan pemain (45m - 140m)
+                dapatTitik = CariTitikGambutSekitarPusat(rng, daftarTerrain, pusatPlayer, 45f, 145f, posisiGambutAktif, out titikGambut);
+            }
+
+            if (!dapatTitik)
+            {
+                dapatTitik = CariTitikGambutSeluruhTerrain(rng, daftarTerrain, adaPlayer, pusatPlayer, posisiGambutAktif, out titikGambut);
+            }
+
+            if (!dapatTitik)
+                continue;
+
+            posisiGambutAktif.Add(titikGambut);
+            Quaternion rotAcak = Quaternion.Euler(0f, NextFloat(rng, 0f, 360f), 0f);
+            PeatFire gambut = PeatFire.BuatTitikApiGambut(
+                $"TitikApiGambut_Random_{i + 1:00}",
+                titikGambut,
+                rotAcak,
+                transform
+            );
+            _gambutHasilSpawn.Add(gambut);
+        }
+    }
+
+    private bool CariTitikGambutDiSektorDepan(
+        System.Random rng,
+        Terrain[] daftarTerrain,
+        Vector3 pusatPlayer,
+        Vector3 arahDepanDatar,
+        float radiusMin,
+        float radiusMaks,
+        List<Vector3> posisiGambutAktif,
+        out Vector3 hasilTitik)
+    {
+        float sudutDasar = Mathf.Atan2(arahDepanDatar.z, arahDepanDatar.x);
+        const int maksPercobaan = 95;
+
+        for (int coba = 0; coba < maksPercobaan; coba++)
+        {
+            // Kerucut depan +-70 derajat pada separuh percobaan awal, lalu melebar +-135 derajat sebagai fallback
+            float rentangSudut = (coba < 60) ? (70f * Mathf.Deg2Rad) : (135f * Mathf.Deg2Rad);
+            float sudut = sudutDasar + NextFloat(rng, -rentangSudut, rentangSudut);
+            float jarak = NextFloat(rng, radiusMin, radiusMaks);
+            float wx = pusatPlayer.x + Mathf.Cos(sudut) * jarak;
+            float wz = pusatPlayer.z + Mathf.Sin(sudut) * jarak;
+
+            Terrain t = CariTerrainPadaKoordinatXZ(daftarTerrain, wx, wz);
+            if (t != null && ValidasiTitikGambutDiTerrain(t, wx, wz, true, pusatPlayer, posisiGambutAktif, out hasilTitik))
+            {
+                return true;
+            }
+        }
+
+        hasilTitik = Vector3.zero;
+        return false;
+    }
+
+    private bool CariTitikGambutSekitarPusat(
+        System.Random rng,
+        Terrain[] daftarTerrain,
+        Vector3 pusat,
+        float radiusMin,
+        float radiusMaks,
+        List<Vector3> posisiGambutAktif,
+        out Vector3 hasilTitik)
+    {
+        const int maksPercobaan = 85;
+        for (int coba = 0; coba < maksPercobaan; coba++)
+        {
+            float sudut = NextFloat(rng, 0f, Mathf.PI * 2f);
+            float jarak = Mathf.Sqrt(NextFloat(rng, 0f, 1f)) * (radiusMaks - radiusMin) + radiusMin;
+            float wx = pusat.x + Mathf.Cos(sudut) * jarak;
+            float wz = pusat.z + Mathf.Sin(sudut) * jarak;
+
+            Terrain t = CariTerrainPadaKoordinatXZ(daftarTerrain, wx, wz);
+            if (t != null && ValidasiTitikGambutDiTerrain(t, wx, wz, true, pusat, posisiGambutAktif, out hasilTitik))
+            {
+                return true;
+            }
+        }
+
+        hasilTitik = Vector3.zero;
+        return false;
+    }
+
+    private bool CariTitikGambutSeluruhTerrain(
+        System.Random rng,
+        Terrain[] daftarTerrain,
+        bool adaPlayer,
+        Vector3 posisiPlayer,
+        List<Vector3> posisiGambutAktif,
+        out Vector3 hasilTitik)
+    {
+        const int maksPercobaan = 110;
+        for (int coba = 0; coba < maksPercobaan; coba++)
+        {
+            Terrain t = daftarTerrain[rng.Next(0, daftarTerrain.Length)];
+            if (t == null || t.terrainData == null) continue;
+
+            Vector3 tPos = t.transform.position;
+            Vector3 tSize = t.terrainData.size;
+
+            const float marginTepi = 22f;
+            float wx = NextFloat(rng, tPos.x + marginTepi, tPos.x + tSize.x - marginTepi);
+            float wz = NextFloat(rng, tPos.z + marginTepi, tPos.z + tSize.z - marginTepi);
+
+            if (ValidasiTitikGambutDiTerrain(t, wx, wz, adaPlayer, posisiPlayer, posisiGambutAktif, out hasilTitik))
+            {
+                return true;
+            }
+        }
+
+        hasilTitik = Vector3.zero;
+        return false;
+    }
+
+    private bool ValidasiTitikGambutDiTerrain(
+        Terrain terrain,
+        float wx,
+        float wz,
+        bool adaPlayer,
+        Vector3 posisiPlayer,
+        List<Vector3> posisiGambutAktif,
+        out Vector3 titikValid)
+    {
+        titikValid = Vector3.zero;
+        TerrainData td = terrain.terrainData;
+        Vector3 tPos = terrain.transform.position;
+        Vector3 tSize = td.size;
+
+        float normX = Mathf.Clamp01((wx - tPos.x) / tSize.x);
+        float normZ = Mathf.Clamp01((wz - tPos.z) / tSize.z);
+
+        float wy = terrain.SampleHeight(new Vector3(wx, 0f, wz)) + tPos.y;
+        if (wy < batasMinimumTinggiTanah)
+            return false;
+
+        // Lahan gambut cenderung berada di tanah yang relatif landai
+        float kemiringan = td.GetSteepness(normX, normZ);
+        if (kemiringan > 24f)
+            return false;
+
+        if (adaPlayer)
+        {
+            float dx = wx - posisiPlayer.x;
+            float dz = wz - posisiPlayer.z;
+            if ((dx * dx + dz * dz) < (15f * 15f))
+                return false;
+        }
+
+        // Jaga jarak wajar dengan pohon terbakar (12m, bukan 52m agar tidak saling memblokir area)
+        const float minKePohonSq = 12f * 12f;
+        for (int i = 0; i < _posisiTerpakai.Count; i++)
+        {
+            Vector3 p = _posisiTerpakai[i];
+            float dx = wx - p.x;
+            float dz = wz - p.z;
+            if ((dx * dx + dz * dz) < minKePohonSq)
+                return false;
+        }
+
+        // Jaga jarak antar titik Api Gambut (22m)
+        const float minAntarGambutSq = 22f * 22f;
+        for (int i = 0; i < posisiGambutAktif.Count; i++)
+        {
+            Vector3 p = posisiGambutAktif[i];
+            float dx = wx - p.x;
+            float dz = wz - p.z;
+            if ((dx * dx + dz * dz) < minAntarGambutSq)
+                return false;
+        }
+
+        Vector3 kandidat = new Vector3(wx, wy, wz);
+        Collider[] tabrakan = Physics.OverlapSphere(kandidat + Vector3.up * 1.4f, 2.2f, ~0, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < tabrakan.Length; i++)
+        {
+            Collider c = tabrakan[i];
+            if (c == null || c is TerrainCollider) continue;
+            string n = c.gameObject.name;
+            if (n == "Ground" || n.IndexOf("Grass", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Bush", StringComparison.OrdinalIgnoreCase) >= 0)
+                continue;
+            if (c.GetComponent<FirebreakZone>() != null) continue;
+            return false;
+        }
+
+        titikValid = kandidat;
+        return true;
     }
 
     public void BersihkanPohonHasilSpawnSebelumnya()
@@ -203,6 +456,15 @@ public class RandomFlammableTreeSpawner : MonoBehaviour
             }
         }
         _pohonHasilSpawn.Clear();
+
+        for (int i = _gambutHasilSpawn.Count - 1; i >= 0; i--)
+        {
+            if (_gambutHasilSpawn[i] != null)
+            {
+                HancurkanAman(_gambutHasilSpawn[i].gameObject);
+            }
+        }
+        _gambutHasilSpawn.Clear();
         _posisiTerpakai.Clear();
 
         // Bersihkan juga sisa child bila scene tidak di-reload penuh (DisableSceneReload aktif)
@@ -370,6 +632,7 @@ public class RandomFlammableTreeSpawner : MonoBehaviour
             Collider c = tabrakan[i];
             if (c == null || c is TerrainCollider) continue;
             if (c.gameObject.name == "Ground") continue;
+            if (c.GetComponent<FirebreakZone>() != null) continue;
             return false;
         }
 
@@ -391,7 +654,9 @@ public class RandomFlammableTreeSpawner : MonoBehaviour
             {
                 sedangMenyala++;
             }
-            else if (p.bisaDinyalakanUlang)
+            else if (p.bisaDinyalakanUlang &&
+                     !p.TerlindungiSekatBakar &&
+                     !TerrainFirebreakSystem.ApakahPenyebaranKePohonTerblokir(p.transform.position))
             {
                 kandidatBelumMenyala.Add(p);
             }

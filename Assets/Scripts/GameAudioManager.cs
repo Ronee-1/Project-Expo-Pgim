@@ -125,6 +125,12 @@ public class GameAudioManager : MonoBehaviour
 
         FlammableTree.OnApiDipadamkanGlobal -= SaatAdaApiPohonPadam;
         FlammableTree.OnApiDipadamkanGlobal += SaatAdaApiPohonPadam;
+
+        PeatFire.OnApiGambutDipadamkanGlobal -= SaatAdaApiGambutPadam;
+        PeatFire.OnApiGambutDipadamkanGlobal += SaatAdaApiGambutPadam;
+
+        PeatFire.OnGambutTerbukaGlobal -= SaatGambutTerbuka;
+        PeatFire.OnGambutTerbukaGlobal += SaatGambutTerbuka;
     }
 
     private void Start()
@@ -141,6 +147,8 @@ public class GameAudioManager : MonoBehaviour
     {
         GameSettings.OnSettingsChanged -= TerapkanPerubahanVolume;
         FlammableTree.OnApiDipadamkanGlobal -= SaatAdaApiPohonPadam;
+        PeatFire.OnApiGambutDipadamkanGlobal -= SaatAdaApiGambutPadam;
+        PeatFire.OnGambutTerbukaGlobal -= SaatGambutTerbuka;
     }
 
     private void OnDestroy()
@@ -152,6 +160,10 @@ public class GameAudioManager : MonoBehaviour
     {
         FlammableTree.OnApiDipadamkanGlobal -= SaatAdaApiPohonPadam;
         FlammableTree.OnApiDipadamkanGlobal += SaatAdaApiPohonPadam;
+        PeatFire.OnApiGambutDipadamkanGlobal -= SaatAdaApiGambutPadam;
+        PeatFire.OnApiGambutDipadamkanGlobal += SaatAdaApiGambutPadam;
+        PeatFire.OnGambutTerbukaGlobal -= SaatGambutTerbuka;
+        PeatFire.OnGambutTerbukaGlobal += SaatGambutTerbuka;
         _campfireTransform = null;
         _sebelumnyaLelahSprint = false;
         SetSemprotanAparAktif(false, false);
@@ -373,6 +385,21 @@ public class GameAudioManager : MonoBehaviour
         _srcSfxPemain.PlayOneShot(klipCangkulTanah, 0.85f * GameSettings.SfxVolume);
     }
 
+    public void MainkanSiramEmberAir()
+    {
+        if (_srcSfxPemain == null || Time.timeScale <= 0.0001f) return;
+        AudioClip klipAir = (klipFootstepAir != null && klipFootstepAir.Length > 0) ? klipFootstepAir[0] : klipDesisApi;
+        if (klipAir != null)
+        {
+            _srcSfxPemain.pitch = UnityEngine.Random.Range(0.92f, 1.06f);
+            _srcSfxPemain.PlayOneShot(klipAir, 0.88f * GameSettings.SfxVolume);
+        }
+        if (klipDesisApi != null)
+        {
+            _srcSfxPemain.PlayOneShot(klipDesisApi, 0.42f * GameSettings.SfxVolume);
+        }
+    }
+
     public void MainkanSapuanJaring()
     {
         if (_srcSfxPemain == null || klipSapuanJaring == null || Time.timeScale <= 0.0001f) return;
@@ -537,6 +564,26 @@ public class GameAudioManager : MonoBehaviour
 
     private void SaatAdaApiPohonPadam(int totalPadam, FlammableTree pohon)
     {
+        MainkanUmpanBalikSuksesPadam();
+    }
+
+    private void SaatAdaApiGambutPadam(int totalGambutPadam, PeatFire gambut)
+    {
+        MainkanUmpanBalikSuksesPadam();
+    }
+
+    private void SaatGambutTerbuka(PeatFire gambut)
+    {
+        if (_srcSfxPemain == null) return;
+        if (klipDesisApi != null)
+        {
+            _srcSfxPemain.pitch = 0.88f;
+            _srcSfxPemain.PlayOneShot(klipDesisApi, 0.58f * GameSettings.SfxVolume);
+        }
+    }
+
+    private void MainkanUmpanBalikSuksesPadam()
+    {
         if (_srcSfxPemain == null) return;
 
         if (klipDesisApi != null)
@@ -545,9 +592,9 @@ public class GameAudioManager : MonoBehaviour
             _srcSfxPemain.PlayOneShot(klipDesisApi, 0.72f * GameSettings.SfxVolume);
         }
 
-        int sisaAktif = FlammableTree.HitungApiPohonAktif();
+        int sisaAktif = FlammableTree.HitungApiPohonAktif() + PeatFire.HitungApiGambutAktif();
         AudioClip chime = (sisaAktif == 0 && klipSemuaApiPadam != null) ? klipSemuaApiPadam : klipSuksesPadam;
-        if (chime != null)
+        if (chime != null && _srcUi != null)
         {
             _srcUi.pitch = 1.0f;
             _srcUi.PlayOneShot(chime, 0.82f * GameSettings.SfxVolume);

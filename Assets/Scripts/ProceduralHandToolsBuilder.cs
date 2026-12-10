@@ -21,6 +21,8 @@ public static class ProceduralHandToolsBuilder
                 return BuatModelCangkul(parent);
             case JenisItemTangan.Jaring:
                 return BuatModelJaring(parent);
+            case JenisItemTangan.EmberAir:
+                return BuatModelEmberAir(parent);
             default:
                 return null;
         }
@@ -255,6 +257,64 @@ public static class ProceduralHandToolsBuilder
                 BuatMat("Mat_GagangJaring", new Color(0.62f, 0.46f, 0.25f, 1f), 0.16f),
                 BuatMat("Mat_BingkaiJaring", new Color(0.18f, 0.36f, 0.42f, 1f), 0.38f),
                 BuatMat("Mat_TaliJaring", new Color(0.86f, 0.92f, 0.88f, 1f), 0.12f)
+            }
+        );
+
+        return root;
+    }
+
+    // =========================================================================
+    // 4. MODEL 3D EMBER AIR
+    // =========================================================================
+
+    public static GameObject BuatModelEmberAir(Transform parent)
+    {
+        GameObject root = new GameObject("Tool3D_EmberAir");
+        if (parent != null) root.transform.SetParent(parent, false);
+        root.transform.localPosition = new Vector3(0.04f, -0.15f, 0.14f);
+        root.transform.localRotation = Quaternion.Euler(6f, -10f, 0f);
+        root.transform.localScale = Vector3.one;
+
+        FlatMeshBuilder b = new FlatMeshBuilder(3);
+        const int SUB_EMBER = 0;
+        const int SUB_GAGANG_LOGAM = 1;
+        const int SUB_AIR = 2;
+
+        const int seg = 12;
+        Vector3[] rAlasLuar = BuatCincin(new Vector3(0f, -0.14f, 0f), 0.085f, seg);
+        Vector3[] rAtasLuar = BuatCincin(new Vector3(0f, 0.08f, 0f), 0.118f, seg);
+        Vector3[] rBibirLuar = BuatCincin(new Vector3(0f, 0.098f, 0f), 0.124f, seg);
+        Vector3[] rBibirDalam = BuatCincin(new Vector3(0f, 0.098f, 0f), 0.110f, seg);
+        Vector3[] rPermukaanAir = BuatCincin(new Vector3(0f, 0.055f, 0f), 0.104f, seg);
+
+        b.TambahTutup(rAlasLuar, Vector3.down, SUB_EMBER);
+        b.TambahSabuk(rAlasLuar, rAtasLuar, SUB_EMBER);
+        b.TambahSabuk(rAtasLuar, rBibirLuar, SUB_EMBER);
+        b.TambahSabuk(rBibirLuar, rBibirDalam, SUB_EMBER);
+        // Dinding bagian dalam atas hingga permukaan air
+        b.TambahSabuk(rPermukaanAir, rBibirDalam, SUB_EMBER);
+        // Permukaan air biru jernih di dalam ember
+        b.TambahTutup(rPermukaanAir, Vector3.up, SUB_AIR);
+
+        // Gagang kawat besi melengkung di atas bibir ember
+        const int segGagang = 8;
+        Vector3 prevTitik = new Vector3(-0.118f, 0.092f, 0f);
+        for (int i = 1; i <= segGagang; i++)
+        {
+            float rad = Mathf.PI * (1f - (i / (float)segGagang));
+            Vector3 nextTitik = new Vector3(Mathf.Cos(rad) * 0.118f, 0.092f + Mathf.Sin(rad) * 0.125f, 0f);
+            b.TambahPipaSegmen(prevTitik, nextTitik, 0.007f, 0.007f, 5, SUB_GAGANG_LOGAM);
+            prevTitik = nextTitik;
+        }
+
+        PasangKomponenMesh(
+            root,
+            b.Bangun("Mesh_Tool_EmberAir"),
+            new Material[]
+            {
+                BuatMat("Mat_BadanEmber", new Color(0.18f, 0.46f, 0.78f, 1f), 0.32f),
+                BuatMat("Mat_GagangEmber", new Color(0.76f, 0.79f, 0.84f, 1f), 0.55f),
+                BuatMat("Mat_IsiAirEmber", new Color(0.24f, 0.74f, 0.96f, 1f), 0.78f)
             }
         );
 

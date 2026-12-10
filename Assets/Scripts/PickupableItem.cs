@@ -9,7 +9,8 @@ public enum JenisItemTangan
     Medkit = 4,
     TabungOksigen = 5,
     Kapak = 6,
-    AlatUmum = 7
+    AlatUmum = 7,
+    EmberAir = 8
 }
 
 /// <summary>
@@ -39,6 +40,34 @@ public class PickupableItem : MonoBehaviour
     private bool _skalaTersimpan;
 
     public bool SedangDipegang { get; private set; }
+
+    /// <summary>
+    /// Mengonversi tipe item inventori (<see cref="JenisItemTangan"/>) ke enum filter alat (<see cref="JenisAlat"/>).
+    /// </summary>
+    public static JenisAlat KonversiKeJenisAlat(JenisItemTangan jenis, string namaOpsional = null)
+    {
+        switch (jenis)
+        {
+            case JenisItemTangan.AparPemadam:
+                return JenisAlat.APAR;
+            case JenisItemTangan.EmberAir:
+                return JenisAlat.EmberAir;
+            case JenisItemTangan.Cangkul:
+                return JenisAlat.Cangkul;
+            case JenisItemTangan.Jaring:
+                return JenisAlat.Jaring;
+            case JenisItemTangan.AlatUmum:
+                if (!string.IsNullOrEmpty(namaOpsional) &&
+                    (namaOpsional.IndexOf("Ember", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     namaOpsional.IndexOf("Bucket", System.StringComparison.OrdinalIgnoreCase) >= 0))
+                {
+                    return JenisAlat.EmberAir;
+                }
+                return JenisAlat.TanganKosong;
+            default:
+                return JenisAlat.TanganKosong;
+        }
+    }
 
     private void Awake()
     {

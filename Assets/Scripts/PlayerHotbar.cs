@@ -63,6 +63,10 @@ public class PlayerHotbar : MonoBehaviour
         Instance = null;
     }
 
+    [Header("Status Alat Aktif")]
+    [Tooltip("Jenis alat yang saat ini sedang dipegang pemain pada slot aktif.")]
+    public JenisAlat alatAktif = JenisAlat.TanganKosong;
+
     [Header("4 Slot Tangan (Slot 1 - 4)")]
     [Tooltip("Jika aktif, otomatis mengisi Slot 1 = APAR, Slot 2 = Cangkul, Slot 3 = Jaring saat mulai.")]
     [SerializeField] private bool bekaliToolsUtamaSaatMulai = true;
@@ -79,8 +83,11 @@ public class PlayerHotbar : MonoBehaviour
     [SerializeField] private float kekuatanPadamAparPerDetik = 45f;
     [SerializeField] private float konsumsiBusaPerDetik = 7f;
     [SerializeField] private float isiUlangOtomatisBusaPerDetik = 5f;
-    [SerializeField] private float jangkauanCangkul = 4.6f;
+    [SerializeField] private float jangkauanCangkul = 7.2f;
+    [SerializeField] private float kekuatanGaliCangkul = 15f;
     [SerializeField] private float jangkauanJaring = 4.8f;
+    [SerializeField] private float jangkauanEmberAir = 6.5f;
+    [SerializeField] private float kekuatanSiramEmberAir = 55f;
 
     public event Action OnHotbarChanged;
     public event Action<int> OnSlotSelected;
@@ -88,14 +95,18 @@ public class PlayerHotbar : MonoBehaviour
     private Camera _mainCamera;
     private ProceduralFPPViewmodel _viewmodel;
     private PlayerStats _playerStats;
+    private TerrainFirebreakSystem _firebreakSystem;
 
     private PickupableItem _targetPickupTerdeteksi;
+    private PeatFire _targetGambutTerdeteksi;
     private ParticleSystem _partikelBusaApar;
-    private ParticleSystem _partikelTanahCangkul;
+    private ParticleSystem _partikelSiramEmber;
     private ParticleSystem _partikelAnginJaring;
     private Material _materialPartikelUmum;
-    private Material _materialTanahGalian;
-    private readonly List<GameObject> _bekasGalianList = new List<GameObject>();
+
+    private readonly HashSet<FlammableTree> _bufferPohonTerkena = new HashSet<FlammableTree>();
+    private readonly HashSet<PeatFire> _bufferGambutTerkena = new HashSet<PeatFire>();
+    private float _waktuPeringatanGambutSemprotTerakhir = -999f;
 
     private bool _sedangMenyemprot;
     private bool _sedangMengayunTool;
@@ -107,7 +118,23 @@ public class PlayerHotbar : MonoBehaviour
 
     public int IndexSlotAktif => indexSlotAktif;
     public PickupableItem TargetPickupSaatIni => _targetPickupTerdeteksi;
+    public PeatFire TargetGambutSaatIni => _targetGambutTerdeteksi;
     public bool SedangMenyemprotApar => _sedangMenyemprot;
+
+    /// <summary>
+    /// Menyinkronkan field <see cref="alatAktif"/> sesuai item yang sedang dipegang pada slot aktif.
+    /// </summary>
+    public void PerbaruiAlatAktif()
+    {
+        SlotTanganData slot = SlotAktif;
+        if (slot == null || slot.IsKosong)
+        {
+            alatAktif = JenisAlat.TanganKosong;
+            return;
+        }
+
+        alatAktif = PickupableItem.KonversiKeJenisAlat(slot.jenisItem, slot.namaItem);
+    }
 
     private void Awake()
     {
@@ -117,6 +144,13 @@ public class PlayerHotbar : MonoBehaviour
         }
 
         PastikanUkuranArraySlot();
+        PerbaruiAlatAktif();
+    }
+
+    private void OnEnable()
+    {
+        // Pastikan sistem sekat bakar aktif & menyimpan originalHeights Terrain sejak awal aktif
+        _firebreakSystem = TerrainFirebreakSystem.PastikanTersedia(gameObject);
     }
 
     private void Start()
@@ -138,14 +172,12 @@ public class PlayerHotbar : MonoBehaviour
         if (Instance == this) Instance = null;
 
         if (_materialPartikelUmum != null) Destroy(_materialPartikelUmum);
-        if (_materialTanahGalian != null) Destroy(_materialTanahGalian);
-
-        BersihkanBekasGalian();
     }
 
     private void Update()
     {
         ResolveReferences();
+        PerbaruiAlatAktif();
         PerbaruiVisibilitasTangan();
 
         if (!GameMenuController.IsGameplayActive)
@@ -198,8 +230,6 @@ public class PlayerHotbar : MonoBehaviour
                 s.objekVisual = null;
             }
         }
-
-        BersihkanBekasGalian();
 
         // Slot 1: APAR Pemadam
         PasangToolBawaanPadaSlot(
@@ -370,7 +400,7 @@ public class PlayerHotbar : MonoBehaviour
         {
             slot.objekVisual.SetActive(true);
             Vector3 posisiJatuh = transform.position + transform.forward * 1.6f + Vector3.up * 0.4f;
-            if (Physics.Raycast(posisiJatuh + Vector3.up * 2f, Vector3.down, out RaycastHit hit, 10f))
+            if (Physics.Raycast(posisiJatuh + Vector3.up * 2f, Vector3.down, out RaycastHit hit, 10f, ~0, QueryTriggerInteraction.Ignore))
             {
                 posisiJatuh = hit.point + Vector3.up * 0.35f;
             }
@@ -438,6 +468,11 @@ public class PlayerHotbar : MonoBehaviour
         {
             _playerStats = GetComponent<PlayerStats>();
         }
+
+        if (_firebreakSystem == null && Application.isPlaying)
+        {
+            _firebreakSystem = TerrainFirebreakSystem.PastikanTersedia(gameObject);
+        }
     }
 
     private Transform AmbilMountTangan()
@@ -476,6 +511,7 @@ public class PlayerHotbar : MonoBehaviour
             slot.objekVisual.SetActive(i == indexSlotAktif);
         }
 
+        PerbaruiAlatAktif();
         PerbaruiVisibilitasTangan();
     }
 
@@ -547,15 +583,37 @@ public class PlayerHotbar : MonoBehaviour
     private void DeteksiItemPickupDiDepan()
     {
         _targetPickupTerdeteksi = null;
+        _targetGambutTerdeteksi = null;
         if (_mainCamera == null) return;
 
         Ray ray = new Ray(_mainCamera.transform.position, _mainCamera.transform.forward);
-        if (Physics.SphereCast(ray, 0.35f, out RaycastHit hit, jarakInteraksiAmbil, layerRaycastAmbil, QueryTriggerInteraction.Collide))
+        float jarakCek = Mathf.Max(jarakInteraksiAmbil, jangkauanCangkul + 1.2f);
+        RaycastHit[] semuaHit = Physics.SphereCastAll(ray, 0.35f, jarakCek, layerRaycastAmbil, QueryTriggerInteraction.Collide);
+        float jarakTerdekatPickup = float.MaxValue;
+        float jarakTerdekatGambut = float.MaxValue;
+
+        for (int i = 0; i < semuaHit.Length; i++)
         {
-            PickupableItem item = hit.collider.GetComponentInParent<PickupableItem>();
-            if (item != null && !item.SedangDipegang)
+            Collider col = semuaHit[i].collider;
+            if (col == null || col.transform.IsChildOf(transform)) continue;
+
+            float d = semuaHit[i].distance;
+
+            if (d <= jarakInteraksiAmbil)
             {
-                _targetPickupTerdeteksi = item;
+                PickupableItem item = col.GetComponentInParent<PickupableItem>();
+                if (item != null && !item.SedangDipegang && d < jarakTerdekatPickup)
+                {
+                    jarakTerdekatPickup = d;
+                    _targetPickupTerdeteksi = item;
+                }
+            }
+
+            PeatFire gambut = col.GetComponentInParent<PeatFire>();
+            if (gambut != null && !gambut.IsPadam && d < jarakTerdekatGambut)
+            {
+                jarakTerdekatGambut = d;
+                _targetGambutTerdeteksi = gambut;
             }
         }
     }
@@ -590,14 +648,9 @@ public class PlayerHotbar : MonoBehaviour
 
     private void ProsesPenggunaanItemAktif(float dt)
     {
-        if (!GameMenuController.BolehGunakanAlatTangan)
-        {
-            HentikanSemprotanApar();
-            return;
-        }
+        PerbaruiAlatAktif();
 
-        SlotTanganData slot = SlotAktif;
-        if (slot == null || slot.IsKosong)
+        if (!GameMenuController.BolehGunakanAlatTangan)
         {
             HentikanSemprotanApar();
             return;
@@ -614,6 +667,17 @@ public class PlayerHotbar : MonoBehaviour
         }
 #endif
 
+        SlotTanganData slot = SlotAktif;
+        if (slot == null || slot.IsKosong)
+        {
+            HentikanSemprotanApar();
+            if (klikKiriSekali)
+            {
+                EksekusiInteraksiTanganKosong();
+            }
+            return;
+        }
+
         switch (slot.jenisItem)
         {
             case JenisItemTangan.AparPemadam:
@@ -621,7 +685,7 @@ public class PlayerHotbar : MonoBehaviour
                 bool adaBusa = !slot.gunakanMuatan || slot.muatan > 0.2f;
                 if (tahanKlikKiri && adaBusa)
                 {
-                    MulaiAtauLanjutkanSemprotApar(slot, dt);
+                    MulaiAtauLanjutkanSemprotApar(slot, dt, klikKiriSekali);
                 }
                 else
                 {
@@ -630,10 +694,21 @@ public class PlayerHotbar : MonoBehaviour
                 break;
             }
 
+            case JenisItemTangan.EmberAir:
+            {
+                HentikanSemprotanApar();
+                bool adaAir = !slot.gunakanMuatan || slot.muatan > 0.5f;
+                if (klikKiriSekali && adaAir && !_sedangMengayunTool)
+                {
+                    MulaiAyunanTool(JenisItemTangan.EmberAir, 0.44f);
+                }
+                break;
+            }
+
             case JenisItemTangan.Cangkul:
             {
                 HentikanSemprotanApar();
-                if (klikKiriSekali && !_sedangMengayunTool)
+                if ((klikKiriSekali || tahanKlikKiri) && !_sedangMengayunTool)
                 {
                     MulaiAyunanTool(JenisItemTangan.Cangkul, 0.44f);
                 }
@@ -653,20 +728,27 @@ public class PlayerHotbar : MonoBehaviour
             default:
             {
                 HentikanSemprotanApar();
-                if (klikKiriSekali && _playerStats != null)
+                if (klikKiriSekali)
                 {
-                    if (slot.jenisItem == JenisItemTangan.Medkit)
+                    if (alatAktif == JenisAlat.EmberAir && !_sedangMengayunTool)
                     {
-                        _playerStats.PulihkanHealth(40f);
-                        GameAudioManager.Instance?.MainkanPakaiItem(JenisItemTangan.Medkit);
-                        KurangiAtauHabiskanItemKonsumabel(slot, 50f);
+                        MulaiAyunanTool(JenisItemTangan.EmberAir, 0.44f);
                     }
-                    else if (slot.jenisItem == JenisItemTangan.TabungOksigen)
+                    else if (_playerStats != null)
                     {
-                        _playerStats.PulihkanOksigen(60f);
-                        _playerStats.PulihkanSprint(35f);
-                        GameAudioManager.Instance?.MainkanPakaiItem(JenisItemTangan.TabungOksigen);
-                        KurangiAtauHabiskanItemKonsumabel(slot, 50f);
+                        if (slot.jenisItem == JenisItemTangan.Medkit)
+                        {
+                            _playerStats.PulihkanHealth(40f);
+                            GameAudioManager.Instance?.MainkanPakaiItem(JenisItemTangan.Medkit);
+                            KurangiAtauHabiskanItemKonsumabel(slot, 50f);
+                        }
+                        else if (slot.jenisItem == JenisItemTangan.TabungOksigen)
+                        {
+                            _playerStats.PulihkanOksigen(60f);
+                            _playerStats.PulihkanSprint(35f);
+                            GameAudioManager.Instance?.MainkanPakaiItem(JenisItemTangan.TabungOksigen);
+                            KurangiAtauHabiskanItemKonsumabel(slot, 50f);
+                        }
                     }
                 }
                 break;
@@ -782,6 +864,40 @@ public class PlayerHotbar : MonoBehaviour
                 EksekusiEfekJaring();
             }
         }
+        else if (_jenisAyunanAktif == JenisItemTangan.EmberAir)
+        {
+            // Ayunan menyiram ember air: tarik sedikit ke belakang -> tuang miring ke depan -> kembali
+            Vector3 offsetPos;
+            Quaternion offsetRot;
+
+            if (t < 0.28f)
+            {
+                float k = Mathf.SmoothStep(0f, 1f, t / 0.28f);
+                offsetPos = Vector3.Lerp(Vector3.zero, new Vector3(0.03f, 0.06f, -0.05f), k);
+                offsetRot = Quaternion.Euler(Mathf.Lerp(0f, -22f, k), 0f, Mathf.Lerp(0f, -8f, k));
+            }
+            else if (t < 0.62f)
+            {
+                float k = Mathf.SmoothStep(0f, 1f, (t - 0.28f) / 0.34f);
+                offsetPos = Vector3.Lerp(new Vector3(0.03f, 0.06f, -0.05f), new Vector3(-0.02f, -0.03f, 0.16f), k);
+                offsetRot = Quaternion.Euler(Mathf.Lerp(-22f, 64f, k), Mathf.Lerp(0f, -10f, k), Mathf.Lerp(-8f, 12f, k));
+            }
+            else
+            {
+                float k = Mathf.SmoothStep(0f, 1f, (t - 0.62f) / 0.38f);
+                offsetPos = Vector3.Lerp(new Vector3(-0.02f, -0.03f, 0.16f), Vector3.zero, k);
+                offsetRot = Quaternion.Euler(Mathf.Lerp(64f, 0f, k), Mathf.Lerp(-10f, 0f, k), Mathf.Lerp(12f, 0f, k));
+            }
+
+            tr.localPosition = slot.posLokalDasar + offsetPos;
+            tr.localRotation = slot.rotLokalDasar * offsetRot;
+
+            if (!_efekAyunanSudahDipicu && t >= 0.42f)
+            {
+                _efekAyunanSudahDipicu = true;
+                EksekusiEfekEmberAir(slot);
+            }
+        }
 
         if (_progresAyunan >= 1f)
         {
@@ -794,56 +910,196 @@ public class PlayerHotbar : MonoBehaviour
     {
         if (_mainCamera == null) return;
 
+        if (_firebreakSystem == null)
+        {
+            _firebreakSystem = TerrainFirebreakSystem.PastikanTersedia(gameObject);
+        }
+
         Vector3 asal = _mainCamera.transform.position;
         Vector3 arah = _mainCamera.transform.forward;
-        bool kenaTanahAtauPohon = false;
+        float jarakRaycast = Mathf.Max(jangkauanCangkul, 7.2f);
 
-        // 1. Jika mencangkul ke tanah/terrain di depan pemain, munculkan partikel tanah & gundukan sekat bakar
-        if (Physics.Raycast(asal, arah, out RaycastHit hit, jangkauanCangkul, ~0, QueryTriggerInteraction.Ignore))
+        bool kenaSasaran = false;
+        Vector3 titikPusatSekat = transform.position + transform.forward * 2.2f;
+        _bufferGambutTerkena.Clear();
+        _bufferPohonTerkena.Clear();
+
+        // Cek langsung jika bidikan cangkul mengarah ke objek PeatFire (termasuk bila collider berupa trigger)
+        RaycastHit[] hitBidikanSemua = Physics.SphereCastAll(asal, 0.42f, arah, jarakRaycast, ~0, QueryTriggerInteraction.Collide);
+        for (int i = 0; i < hitBidikanSemua.Length; i++)
         {
-            kenaTanahAtauPohon = true;
-            MainkanPartikelTanah(hit.point, hit.normal);
+            Collider col = hitBidikanSemua[i].collider;
+            if (col == null || col.transform.IsChildOf(transform)) continue;
 
-            if (hit.collider is TerrainCollider || hit.collider.gameObject.name == "Ground")
+            PeatFire gambutLangsung = col.GetComponentInParent<PeatFire>();
+            if (gambutLangsung != null)
             {
-                BuatGalianSekatBakar(hit.point, hit.normal);
+                _bufferGambutTerkena.Add(gambutLangsung);
+            }
+        }
+
+        // 1. Raycast dari arah bidikan cangkul pemain untuk mengambil koordinat dunia (hit.point) pada Terrain
+        if (CobaRaycastCangkul(asal, arah, jarakRaycast, out RaycastHit hit))
+        {
+            kenaSasaran = true;
+            titikPusatSekat = hit.point;
+
+            PeatFire gambutHit = hit.collider != null ? hit.collider.GetComponentInParent<PeatFire>() : null;
+            if (gambutHit != null)
+            {
+                _bufferGambutTerkena.Add(gambutHit);
+            }
+
+            Terrain terrainHit = AmbilTerrainDariCollider(hit.collider);
+            if (terrainHit != null)
+            {
+                // Gali cekungan parit sekat bakar secara real-time di TerrainData & mainkan partikel percikan tanah
+                _firebreakSystem.GaliCekunganSekatBakar(hit.point, hit.normal, terrainHit);
+            }
+            else
+            {
+                // Jika cangkul mengenai batang pohon/batu/gambut di atas Terrain, proyeksikan ke permukaan Terrain tepat di bawahnya
+                if (CobaCariTerrainDiBawahTitik(hit.point + Vector3.up * 1.0f, 4.5f, out RaycastHit terrainBawah, out Terrain terrainProyeksi))
+                {
+                    titikPusatSekat = terrainBawah.point;
+                    _firebreakSystem.GaliCekunganSekatBakar(terrainBawah.point, terrainBawah.normal, terrainProyeksi);
+                }
+                else
+                {
+                    _firebreakSystem.MainkanPartikelPercikanTanah(hit.point, hit.normal);
+                }
             }
         }
         else
         {
-            // Cangkul tanah tepat di depan kaki pemain bila kamera agak mendatar
-            Vector3 titikDepan = transform.position + transform.forward * 2.1f + Vector3.up * 1.5f;
-            if (Physics.Raycast(titikDepan, Vector3.down, out RaycastHit groundHit, 5f, ~0, QueryTriggerInteraction.Ignore))
+            // Fallback bila kamera mengarah agak mendatar: cangkul permukaan Terrain tepat di depan langkah pemain
+            Vector3 titikDepan = transform.position + transform.forward * 2.2f + Vector3.up * 2.0f;
+            if (CobaCariTerrainDiBawahTitik(titikDepan, 6.5f, out RaycastHit groundHit, out Terrain terrainDepan))
             {
-                kenaTanahAtauPohon = true;
-                MainkanPartikelTanah(groundHit.point, groundHit.normal);
-                if (groundHit.collider is TerrainCollider || groundHit.collider.gameObject.name == "Ground")
-                {
-                    BuatGalianSekatBakar(groundHit.point, groundHit.normal);
-                }
+                kenaSasaran = true;
+                titikPusatSekat = groundHit.point;
+                _firebreakSystem.GaliCekunganSekatBakar(groundHit.point, groundHit.normal, terrainDepan);
             }
         }
 
-        // 2. Mencangkul sekat bakar di sekitar pohon: meredam bara api & mencegah pohon menyala kembali
-        Collider[] sekitar = Physics.OverlapSphere(transform.position + transform.forward * 2.2f, 3.2f);
+        // 2. Gali titik Api Gambut (PeatFire) yang berada di titik sasaran cangkul dengan mengirim alatAktif
+        Collider[] sekitarGambut = Physics.OverlapSphere(titikPusatSekat, 2.45f, ~0, QueryTriggerInteraction.Collide);
+        for (int i = 0; i < sekitarGambut.Length; i++)
+        {
+            PeatFire gambut = sekitarGambut[i].GetComponentInParent<PeatFire>();
+            if (gambut != null)
+            {
+                _bufferGambutTerkena.Add(gambut);
+            }
+        }
+
+        foreach (PeatFire gambut in _bufferGambutTerkena)
+        {
+            if (gambut != null && !gambut.IsPadam)
+            {
+                kenaSasaran = true;
+                gambut.GaliGambut(kekuatanGaliCangkul, alatAktif);
+            }
+        }
+
+        // 3. Aktifkan blokir penyebaran/penyalaan ulang sekat bakar pada pohon sekitar.
+        // Pengiriman alatAktif (Cangkul) ke Padamkan akan ditolak otomatis oleh filter FlammableTree.
+        float radiusEfekPohon = _firebreakSystem != null ? Mathf.Max(3.4f, _firebreakSystem.RadiusPerlindunganPohon) : 4.25f;
+        Collider[] sekitar = Physics.OverlapSphere(titikPusatSekat, radiusEfekPohon, ~0, QueryTriggerInteraction.Ignore);
         for (int i = 0; i < sekitar.Length; i++)
         {
             FlammableTree pohon = sekitar[i].GetComponentInParent<FlammableTree>();
-            if (pohon != null)
+            if (pohon != null && _bufferPohonTerkena.Add(pohon))
             {
-                kenaTanahAtauPohon = true;
-                pohon.bisaDinyalakanUlang = false;
+                kenaSasaran = true;
+                pohon.AktifkanPerlindunganSekatBakar();
                 if (pohon.IsTerbakar)
                 {
-                    pohon.Padamkan(28f);
+                    pohon.Padamkan(28f, alatAktif);
                 }
             }
         }
 
-        if (kenaTanahAtauPohon)
+        if (kenaSasaran)
         {
             GameAudioManager.Instance?.MainkanHantamanCangkul();
         }
+    }
+
+    private bool CobaRaycastCangkul(Vector3 asal, Vector3 arah, float jarakMaks, out RaycastHit hasilTerdekat)
+    {
+        hasilTerdekat = default;
+        RaycastHit[] semuaHit = Physics.RaycastAll(asal, arah, jarakMaks, ~0, QueryTriggerInteraction.Ignore);
+        if (semuaHit == null || semuaHit.Length == 0)
+        {
+            return false;
+        }
+
+        float jarakMin = float.MaxValue;
+        bool ditemukan = false;
+
+        for (int i = 0; i < semuaHit.Length; i++)
+        {
+            Collider col = semuaHit[i].collider;
+            if (col == null || col.transform.IsChildOf(transform))
+            {
+                continue;
+            }
+
+            if (semuaHit[i].distance < jarakMin)
+            {
+                jarakMin = semuaHit[i].distance;
+                hasilTerdekat = semuaHit[i];
+                ditemukan = true;
+            }
+        }
+
+        return ditemukan;
+    }
+
+    private static bool CobaCariTerrainDiBawahTitik(Vector3 asalAtas, float jarakTurun, out RaycastHit terrainHit, out Terrain terrain)
+    {
+        terrainHit = default;
+        terrain = null;
+
+        RaycastHit[] hits = Physics.RaycastAll(asalAtas, Vector3.down, jarakTurun, ~0, QueryTriggerInteraction.Ignore);
+        if (hits == null || hits.Length == 0)
+        {
+            return false;
+        }
+
+        float jarakMin = float.MaxValue;
+        for (int i = 0; i < hits.Length; i++)
+        {
+            Terrain t = AmbilTerrainDariCollider(hits[i].collider);
+            if (t != null && hits[i].distance < jarakMin)
+            {
+                jarakMin = hits[i].distance;
+                terrainHit = hits[i];
+                terrain = t;
+            }
+        }
+
+        return terrain != null;
+    }
+
+    private static Terrain AmbilTerrainDariCollider(Collider col)
+    {
+        if (col == null)
+        {
+            return null;
+        }
+
+        if (col is TerrainCollider)
+        {
+            Terrain t = col.GetComponent<Terrain>();
+            if (t != null)
+            {
+                return t;
+            }
+        }
+
+        return col.GetComponent<Terrain>();
     }
 
     private void EksekusiEfekJaring()
@@ -855,6 +1111,9 @@ public class PlayerHotbar : MonoBehaviour
 
         Vector3 pusatSapuan = _mainCamera.transform.position + _mainCamera.transform.forward * 2.4f;
         Collider[] kena = Physics.OverlapSphere(pusatSapuan, jangkauanJaring * 0.55f, ~0, QueryTriggerInteraction.Collide);
+        _bufferPohonTerkena.Clear();
+        _bufferGambutTerkena.Clear();
+
         for (int i = 0; i < kena.Length; i++)
         {
             // Jaring dapat langsung menangkap objek item yang terjangkau ke slot kosong
@@ -867,101 +1126,120 @@ public class PlayerHotbar : MonoBehaviour
                 }
             }
 
-            // Sapuan jaring juga membantu memadamkan sedikit bara api kecil
+            // Kirim alatAktif (Jaring) — akan difilter/diabaikan oleh FlammableTree & PeatFire
             FlammableTree pohon = kena[i].GetComponentInParent<FlammableTree>();
+            if (pohon != null && pohon.IsTerbakar && _bufferPohonTerkena.Add(pohon))
+            {
+                pohon.Padamkan(12f, alatAktif);
+            }
+
+            PeatFire gambut = kena[i].GetComponentInParent<PeatFire>();
+            if (gambut != null && !gambut.IsPadam && _bufferGambutTerkena.Add(gambut))
+            {
+                gambut.GaliGambut(10f, alatAktif);
+            }
+        }
+    }
+
+    private void EksekusiInteraksiTanganKosong()
+    {
+        if (_mainCamera == null) return;
+
+        Ray ray = new Ray(_mainCamera.transform.position, _mainCamera.transform.forward);
+        if (Physics.SphereCast(ray, 0.35f, out RaycastHit hit, 4.5f, ~0, QueryTriggerInteraction.Collide))
+        {
+            if (hit.collider == null || hit.collider.transform.IsChildOf(transform)) return;
+
+            FlammableTree pohon = hit.collider.GetComponentInParent<FlammableTree>();
             if (pohon != null && pohon.IsTerbakar)
             {
-                pohon.Padamkan(12f);
+                pohon.Padamkan(5f, alatAktif);
             }
-        }
-    }
 
-    private void BuatGalianSekatBakar(Vector3 posisi, Vector3 normalTanah)
-    {
-        // Batasi jumlah objek galian agar performa tetap ringan
-        if (_bekasGalianList.Count >= 24)
-        {
-            GameObject terlama = _bekasGalianList[0];
-            _bekasGalianList.RemoveAt(0);
-            if (terlama != null) Destroy(terlama);
-        }
-
-        if (_materialTanahGalian == null)
-        {
-            Shader sh = Shader.Find("Universal Render Pipeline/Lit");
-            if (sh == null) sh = Shader.Find("Standard");
-            _materialTanahGalian = new Material(sh) { name = "Mat_TanahSekatBakar" };
-            Color cTanah = new Color(0.28f, 0.19f, 0.11f, 1f);
-            if (_materialTanahGalian.HasProperty("_BaseColor")) _materialTanahGalian.SetColor("_BaseColor", cTanah);
-            if (_materialTanahGalian.HasProperty("_Color")) _materialTanahGalian.SetColor("_Color", cTanah);
-            if (_materialTanahGalian.HasProperty("_Smoothness")) _materialTanahGalian.SetFloat("_Smoothness", 0.05f);
-        }
-
-        GameObject gundukan = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-        gundukan.name = "Galian_SekatBakar";
-        Destroy(gundukan.GetComponent<Collider>());
-        gundukan.transform.position = posisi + normalTanah * 0.02f;
-        gundukan.transform.rotation = Quaternion.FromToRotation(Vector3.up, normalTanah) * Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f);
-        gundukan.transform.localScale = new Vector3(1.15f, 0.06f, 0.85f);
-
-        MeshRenderer mr = gundukan.GetComponent<MeshRenderer>();
-        mr.sharedMaterial = _materialTanahGalian;
-        mr.shadowCastingMode = ShadowCastingMode.Off;
-
-        _bekasGalianList.Add(gundukan);
-    }
-
-    private void BersihkanBekasGalian()
-    {
-        for (int i = 0; i < _bekasGalianList.Count; i++)
-        {
-            if (_bekasGalianList[i] != null)
+            PeatFire gambut = hit.collider.GetComponentInParent<PeatFire>();
+            if (gambut != null && !gambut.IsPadam)
             {
-                if (Application.isPlaying) Destroy(_bekasGalianList[i]);
-                else DestroyImmediate(_bekasGalianList[i]);
+                gambut.GaliGambut(5f, alatAktif);
             }
         }
-        _bekasGalianList.Clear();
     }
 
-    private void MainkanPartikelTanah(Vector3 posisi, Vector3 normal)
+    private void EksekusiEfekEmberAir(SlotTanganData slot)
     {
-        if (_partikelTanahCangkul == null)
+        if (_mainCamera == null) return;
+
+        MainkanPartikelSiramEmber();
+        GameAudioManager.Instance?.MainkanSiramEmberAir();
+
+        if (slot != null && slot.gunakanMuatan)
         {
-            GameObject go = new GameObject("VFX_CangkulTanah");
-            go.transform.SetParent(transform, false);
-            _partikelTanahCangkul = go.AddComponent<ParticleSystem>();
+            slot.muatan = Mathf.Max(0f, slot.muatan - 25f);
+            OnHotbarChanged?.Invoke();
+        }
+
+        Vector3 asal = _mainCamera.transform.position;
+        Vector3 arah = _mainCamera.transform.forward;
+        _bufferPohonTerkena.Clear();
+        _bufferGambutTerkena.Clear();
+
+        RaycastHit[] hits = Physics.SphereCastAll(asal, 1.45f, arah, jangkauanEmberAir, ~0, QueryTriggerInteraction.Collide);
+        for (int i = 0; i < hits.Length; i++)
+        {
+            Collider col = hits[i].collider;
+            if (col == null || col.transform.IsChildOf(transform)) continue;
+
+            FlammableTree pohon = col.GetComponentInParent<FlammableTree>();
+            if (pohon != null && pohon.IsTerbakar && _bufferPohonTerkena.Add(pohon))
+            {
+                pohon.Padamkan(kekuatanSiramEmberAir, alatAktif);
+            }
+
+            PeatFire gambut = col.GetComponentInParent<PeatFire>();
+            if (gambut != null && !gambut.IsPadam && _bufferGambutTerkena.Add(gambut))
+            {
+                gambut.PadamkanGambut(kekuatanSiramEmberAir, alatAktif);
+            }
+        }
+    }
+
+    private void MainkanPartikelSiramEmber()
+    {
+        if (_mainCamera == null) return;
+        if (_partikelSiramEmber == null)
+        {
+            GameObject go = new GameObject("VFX_SiramEmberAir");
+            Transform anchor = AmbilMountTangan();
+            go.transform.SetParent(anchor, false);
+            go.transform.localPosition = new Vector3(0.04f, -0.02f, 0.35f);
+            _partikelSiramEmber = go.AddComponent<ParticleSystem>();
             ParticleSystemRenderer psr = go.GetComponent<ParticleSystemRenderer>();
 
-            ParticleSystem.MainModule main = _partikelTanahCangkul.main;
+            ParticleSystem.MainModule main = _partikelSiramEmber.main;
             main.loop = false;
             main.playOnAwake = false;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
-            main.startLifetime = new ParticleSystem.MinMaxCurve(0.45f, 0.85f);
-            main.startSpeed = new ParticleSystem.MinMaxCurve(2.2f, 4.8f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.10f, 0.22f);
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.40f, 0.72f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(8.5f, 13.5f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.14f, 0.34f);
             main.gravityModifier = 1.15f;
-            main.startColor = new ParticleSystem.MinMaxGradient(
-                new Color(0.36f, 0.24f, 0.14f, 0.95f),
-                new Color(0.24f, 0.16f, 0.09f, 0.95f)
-            );
+            main.maxParticles = 180;
+            main.startColor = new Color(0.35f, 0.80f, 0.98f, 0.86f);
 
-            ParticleSystem.EmissionModule em = _partikelTanahCangkul.emission;
+            ParticleSystem.EmissionModule em = _partikelSiramEmber.emission;
             em.enabled = false;
 
-            ParticleSystem.ShapeModule sh = _partikelTanahCangkul.shape;
+            ParticleSystem.ShapeModule sh = _partikelSiramEmber.shape;
             sh.enabled = true;
             sh.shapeType = ParticleSystemShapeType.Cone;
-            sh.angle = 32f;
-            sh.radius = 0.2f;
+            sh.angle = 18f;
+            sh.radius = 0.10f;
 
             psr.sharedMaterial = AmbilMaterialPartikelPutih();
             psr.shadowCastingMode = ShadowCastingMode.Off;
         }
 
-        _partikelTanahCangkul.transform.position = posisi + normal * 0.08f;
-        _partikelTanahCangkul.transform.rotation = Quaternion.LookRotation(normal);
-        _partikelTanahCangkul.Emit(18);
+        _partikelSiramEmber.transform.rotation = _mainCamera.transform.rotation;
+        _partikelSiramEmber.Emit(36);
     }
 
     private void MainkanPartikelSapuanJaring()
@@ -1020,14 +1298,22 @@ public class PlayerHotbar : MonoBehaviour
         for (int i = 0; i < JumlahSlotTangan; i++)
         {
             SlotTanganData s = slotTangan[i];
-            if (s != null && s.jenisItem == JenisItemTangan.AparPemadam && s.gunakanMuatan && s.muatan < s.muatanMaks)
+            if (s == null || !s.gunakanMuatan || s.muatan >= s.muatanMaks) continue;
+
+            if (s.jenisItem == JenisItemTangan.AparPemadam)
             {
                 s.muatan = Mathf.Min(s.muatanMaks, s.muatan + isiUlangOtomatisBusaPerDetik * dt);
+            }
+            else if (s.jenisItem == JenisItemTangan.EmberAir)
+            {
+                // Isi ulang air cepat saat di dekat sungai, atau perlahan dari cadangan posko
+                float lajuIsiAir = WaterHazard.SedangTerkenaBahayaAir ? 45f : (isiUlangOtomatisBusaPerDetik * 1.4f);
+                s.muatan = Mathf.Min(s.muatanMaks, s.muatan + lajuIsiAir * dt);
             }
         }
     }
 
-    private void MulaiAtauLanjutkanSemprotApar(SlotTanganData slot, float dt)
+    private void MulaiAtauLanjutkanSemprotApar(SlotTanganData slot, float dt, bool klikAwalFrameIni)
     {
         if (_mainCamera == null) return;
 
@@ -1049,15 +1335,35 @@ public class PlayerHotbar : MonoBehaviour
         Vector3 asal = _mainCamera.transform.position;
         Vector3 arah = _mainCamera.transform.forward;
         bool mengenaiApiAktif = false;
+        _bufferPohonTerkena.Clear();
+        _bufferGambutTerkena.Clear();
 
         RaycastHit[] hits = Physics.SphereCastAll(asal, radiusSemprotApar, arah, jarakSemprotApar, ~0, QueryTriggerInteraction.Collide);
         for (int i = 0; i < hits.Length; i++)
         {
-            FlammableTree pohon = hits[i].collider.GetComponentInParent<FlammableTree>();
-            if (pohon != null && pohon.IsTerbakar)
+            Collider col = hits[i].collider;
+            if (col == null || col.transform.IsChildOf(transform)) continue;
+
+            FlammableTree pohon = col.GetComponentInParent<FlammableTree>();
+            if (pohon != null && pohon.IsTerbakar && _bufferPohonTerkena.Add(pohon))
             {
                 mengenaiApiAktif = true;
-                pohon.Padamkan(kekuatanPadamAparPerDetik * dt);
+                pohon.Padamkan(kekuatanPadamAparPerDetik * dt, alatAktif);
+            }
+
+            PeatFire gambut = col.GetComponentInParent<PeatFire>();
+            if (gambut != null && !gambut.IsPadam && _bufferGambutTerkena.Add(gambut))
+            {
+                if (gambut.sudahDigali)
+                {
+                    mengenaiApiAktif = true;
+                    gambut.PadamkanGambut(kekuatanPadamAparPerDetik * dt, alatAktif);
+                }
+                else if (klikAwalFrameIni || (Time.time - _waktuPeringatanGambutSemprotTerakhir >= 0.9f))
+                {
+                    _waktuPeringatanGambutSemprotTerakhir = Time.time;
+                    gambut.PadamkanGambut(kekuatanPadamAparPerDetik * dt, alatAktif);
+                }
             }
         }
 

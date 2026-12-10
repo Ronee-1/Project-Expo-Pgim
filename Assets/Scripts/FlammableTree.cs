@@ -4,9 +4,9 @@ using UnityEngine;
 
 /// <summary>
 /// Komponen runtime untuk objek pohon yang dapat TERBAKAR dan DIPADAMKAN.
-/// - Padamkan(kekuatan)   : mengurangi healthApi (misal dari semprotan APAR / air) hingga padam.
-/// - Nyalakan()           : menyalakan (ulang) api pada pohon.
-/// - PadamkanSeketika()   : langsung memadamkan api.
+/// - Padamkan(kekuatan, alatDigunakan) : mengurangi healthApi (hanya dari APAR / EmberAir) hingga padam.
+/// - Nyalakan()                        : menyalakan (ulang) api pada pohon.
+/// - PadamkanSeketika()                : langsung memadamkan api.
 /// Semua pohon aktif terdaftar di <see cref="SemuaPohon"/> sehingga sistem lain
 /// (misal PlayerStats untuk oksigen / panas) dapat membaca intensitas api & asapnya.
 /// </summary>
@@ -75,6 +75,13 @@ public class FlammableTree : MonoBehaviour
     [Tooltip("Jeda (detik) setelah semprotan terakhir sebelum api mulai tumbuh kembali.")]
     [SerializeField] private float jedaPemulihanApi = 2f;
 
+    [Header("Penyebaran Api & Sekat Bakar")]
+    [Tooltip("Radius rambatan panas api ke pohon lain di sekitarnya bila tidak terhalang parit sekat bakar (meter).")]
+    [SerializeField] private float radiusRambatanApi = 24f;
+
+    [Tooltip("Waktu paparan panas (detik) sebelum pohon tetangga tanpa sekat bakar ikut tersulut.")]
+    [SerializeField] private float waktuSulutRambatanDetik = 22f;
+
     [Header("Pengaturan Visual Gosong & Pemadaman")]
     [Tooltip("Waktu (detik) hingga warna seluruh bagian pohon berubah menjadi arang hitam pekat.")]
     [SerializeField] private float durasiMenghitam = 25f;
@@ -105,6 +112,9 @@ public class FlammableTree : MonoBehaviour
     private float maxHealthApi = 100f;
     private float progresGosong;
     private bool sudahPadam;
+    private bool _terlindungiSekatBakar;
+    private float _akumulasiPanasRambatan;
+    private float _timerCekRambatan;
     private float faktorAsapSisa = 1f;
     private float waktuTerakhirDisemprot = -999f;
 
@@ -122,6 +132,10 @@ public class FlammableTree : MonoBehaviour
 
     /// <summary>True bila api pada pohon sudah padam.</summary>
     public bool IsPadam => !sedangTerbakar;
+
+    /// <summary>True bila pohon berada dalam perlindungan galian parit sekat bakar.</summary>
+    public bool TerlindungiSekatBakar =>
+        _terlindungiSekatBakar || TerrainFirebreakSystem.ApakahPohonTerlindungiSekatBakar(transform.position);
 
     public float HealthApiMaksimum => maxHealthApi;
 
@@ -202,14 +216,18 @@ public class FlammableTree : MonoBehaviour
                 return;
             }
 
-            // Api tumbuh kembali bila tidak disemprot lagi
+            // Api tumbuh kembali bila tidak disemprot lagi DAN tidak sedang diputus oleh galian sekat bakar
             if (pemulihanApiPerDetik > 0f &&
+                !TerlindungiSekatBakar &&
                 healthApi < maxHealthApi &&
                 Time.time - waktuTerakhirDisemprot >= jedaPemulihanApi)
             {
                 healthApi = Mathf.Min(maxHealthApi, healthApi + pemulihanApiPerDetik * Time.deltaTime);
                 TerapkanIntensitasApi();
             }
+
+            // Rambatkan panas api ke pohon mudah terbakar di dekatnya kecuali jalurnya diputus parit sekat bakar
+            ProsesRambatanApiKeTetangga(Time.deltaTime);
 
             // Gelapkan warna seluruh MeshRenderer pohon menuju hitam arang secara bertahap
             if (progresGosong < 1f)
@@ -265,16 +283,19 @@ public class FlammableTree : MonoBehaviour
     // ------------------------------------------------------------------
 
     /// <summary>
-    /// Mengurangi darah api (healthApi) saat disemprot APAR/air serta mengecilkan
+    /// Mengurangi darah api (healthApi) saat disemprot APAR atau disiram EmberAir serta mengecilkan
     /// emisi partikel api secara proporsional hingga benar-benar padam.
+    /// Alat selain APAR dan EmberAir (seperti Cangkul, Jaring, TanganKosong) diabaikan.
     /// </summary>
-    /// <param name="kekuatanSemprot">Jumlah pengurangan healthApi (misal damage per detik * Time.deltaTime).</param>
-    public void Padamkan(float kekuatanSemprot)
+    /// <param name="kekuatan">Jumlah pengurangan healthApi (misal damage per detik * Time.deltaTime).</param>
+    /// <param name="alatDigunakan">Jenis alat yang digunakan pemain saat berinteraksi.</param>
+    public void Padamkan(float kekuatan, JenisAlat alatDigunakan)
     {
-        if (!sedangTerbakar || kekuatanSemprot <= 0f) return;
+        if (alatDigunakan != JenisAlat.APAR && alatDigunakan != JenisAlat.EmberAir) return;
+        if (!sedangTerbakar || kekuatan <= 0f) return;
 
         waktuTerakhirDisemprot = Time.time;
-        healthApi = Mathf.Max(0f, healthApi - kekuatanSemprot);
+        healthApi = Mathf.Max(0f, healthApi - kekuatan);
         TerapkanIntensitasApi();
 
         if (healthApi <= 0f)
@@ -287,20 +308,37 @@ public class FlammableTree : MonoBehaviour
     public void PadamkanSeketika()
     {
         if (!sedangTerbakar) return;
-        Padamkan(healthApi + 1f);
+        Padamkan(healthApi + 1f, JenisAlat.APAR);
     }
 
     /// <summary>
-    /// Menyalakan (ulang) api pada pohon. Mengembalikan true bila berhasil dinyalakan.
+    /// Menandai pohon ini terlindungi oleh parit sekat bakar sehingga tidak bisa menyala/merambat kembali.
+    /// </summary>
+    public void AktifkanPerlindunganSekatBakar()
+    {
+        _terlindungiSekatBakar = true;
+        bisaDinyalakanUlang = false;
+        _akumulasiPanasRambatan = 0f;
+    }
+
+    /// <summary>
+    /// Menyalakan (ulang) api pada pohon. Mengembalikan true bila berhasil dinyalakan,
+    /// atau false bila diblokir oleh parit sekat bakar.
     /// </summary>
     public bool Nyalakan()
     {
         if (sedangTerbakar) return false;
-        if (!bisaDinyalakanUlang && progresGosong > 0f) return false;
+        if (!bisaDinyalakanUlang && (progresGosong > 0f || _terlindungiSekatBakar)) return false;
+        if (_terlindungiSekatBakar || TerrainFirebreakSystem.ApakahPenyebaranKePohonTerblokir(transform.position))
+        {
+            _akumulasiPanasRambatan = 0f;
+            return false;
+        }
 
         healthApi = maxHealthApi;
         sedangTerbakar = true;
         sudahPadam = false;
+        _akumulasiPanasRambatan = 0f;
         faktorAsapSisa = 1f;
         waktuTerakhirDisemprot = -999f;
 
@@ -358,6 +396,74 @@ public class FlammableTree : MonoBehaviour
     // ------------------------------------------------------------------
     // Internal
     // ------------------------------------------------------------------
+
+    private void ProsesRambatanApiKeTetangga(float dt)
+    {
+        if (radiusRambatanApi <= 0.5f || waktuSulutRambatanDetik <= 0.5f || IntensitasApi < 0.5f)
+        {
+            return;
+        }
+
+        // Abaikan api unggun posko (Campfire) agar tidak menyulut hutan
+        if (gameObject.name.IndexOf("Campfire", StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            return;
+        }
+
+        _timerCekRambatan += dt;
+        const float intervalCek = 0.5f;
+        if (_timerCekRambatan < intervalCek)
+        {
+            return;
+        }
+
+        float langkahWaktu = _timerCekRambatan;
+        _timerCekRambatan = 0f;
+
+        Vector3 posSumber = transform.position;
+        float radiusSq = radiusRambatanApi * radiusRambatanApi;
+
+        for (int i = 0; i < semuaPohon.Count; i++)
+        {
+            FlammableTree target = semuaPohon[i];
+            if (target == null || target == this || target.sedangTerbakar || !target.bisaDinyalakanUlang)
+            {
+                continue;
+            }
+
+            if (target.gameObject.name.IndexOf("Campfire", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                continue;
+            }
+
+            Vector3 posTarget = target.transform.position;
+            float dx = posTarget.x - posSumber.x;
+            float dz = posTarget.z - posSumber.z;
+            float distSq = dx * dx + dz * dz;
+            if (distSq > radiusSq)
+            {
+                continue;
+            }
+
+            // Cek apakah ada cekungan parit sekat bakar yang memutus jalur antara pohon sumber dan target
+            if (target._terlindungiSekatBakar ||
+                TerrainFirebreakSystem.ApakahJalurApiTerputusSekatBakar(posSumber, posTarget))
+            {
+                target._akumulasiPanasRambatan = 0f;
+                continue;
+            }
+
+            float faktorJarak = 1f - Mathf.Clamp01(Mathf.Sqrt(distSq) / radiusRambatanApi);
+            float lajuPanas = Mathf.Lerp(0.45f, 1.15f, faktorJarak) * IntensitasApi;
+            target._akumulasiPanasRambatan += langkahWaktu * lajuPanas;
+
+            if (target._akumulasiPanasRambatan >= waktuSulutRambatanDetik)
+            {
+                target._akumulasiPanasRambatan = 0f;
+                target.Nyalakan();
+            }
+        }
+    }
 
     private void TerapkanIntensitasApi()
     {

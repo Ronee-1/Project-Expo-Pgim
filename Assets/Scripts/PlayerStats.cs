@@ -285,11 +285,14 @@ public class PlayerStats : MonoBehaviour
     private void EvaluasiBahayaKebakaran(float dt, ref bool berubah)
     {
         IReadOnlyList<FlammableTree> daftarPohon = FlammableTree.SemuaPohon;
+        IReadOnlyList<PeatFire> daftarGambut = PeatFire.SemuaApiGambut;
         _sedangTerpaparAsap = false;
         _sedangTerbakarPanas = false;
         _intensitasPaparanAsap = 0f;
 
-        if (daftarPohon == null || daftarPohon.Count == 0)
+        bool adaPohon = daftarPohon != null && daftarPohon.Count > 0;
+        bool adaGambut = daftarGambut != null && daftarGambut.Count > 0;
+        if (!adaPohon && !adaGambut)
             return;
 
         Vector3 posisiPemain = transform.position;
@@ -299,41 +302,83 @@ public class PlayerStats : MonoBehaviour
         float rAsapSq = radiusPaparanAsap * radiusPaparanAsap;
         float rApiSq = radiusPanasApi * radiusPanasApi;
 
-        for (int i = 0; i < daftarPohon.Count; i++)
+        if (adaPohon)
         {
-            FlammableTree pohon = daftarPohon[i];
-            if (pohon == null) continue;
-
-            // Abaikan objek posko api unggun bila kebetulan memiliki komponen FlammableTree
-            if (pohon.gameObject.name.IndexOf("Campfire", StringComparison.OrdinalIgnoreCase) >= 0)
-                continue;
-
-            Vector3 posPohon = pohon.transform.position;
-            float dx = posisiPemain.x - posPohon.x;
-            float dz = posisiPemain.z - posPohon.z;
-            float jarakDatarSq = (dx * dx) + (dz * dz);
-            float selisihY = posisiPemain.y - posPohon.y;
-
-            // Cek paparan asap tebal di sekitar pohon hingga menjalar ke atas
-            float intAsap = pohon.IntensitasAsap;
-            if (intAsap > 0.02f && jarakDatarSq < rAsapSq && selisihY >= -4f && selisihY <= tinggiKolomAsap)
+            for (int i = 0; i < daftarPohon.Count; i++)
             {
-                float jarakDatar = Mathf.Sqrt(jarakDatarSq);
-                float faktorDekat = 1f - Mathf.Clamp01(jarakDatar / radiusPaparanAsap);
-                // Kuadrat halus agar makin dekat ke pusat kepulan asap makin terasa pekat
-                float kontribusi = intAsap * Mathf.Lerp(0.25f, 1f, faktorDekat * faktorDekat);
-                totalFaktorAsap += kontribusi;
-            }
+                FlammableTree pohon = daftarPohon[i];
+                if (pohon == null) continue;
 
-            // Cek bahaya panas kobaran api langsung
-            float intApi = pohon.IntensitasApi;
-            if (intApi > 0.05f && jarakDatarSq < rApiSq && Mathf.Abs(selisihY) <= 6f)
-            {
-                float jarakDatar = Mathf.Sqrt(jarakDatarSq);
-                float faktorPanas = (1f - Mathf.Clamp01(jarakDatar / radiusPanasApi)) * intApi;
-                if (faktorPanas > maksFaktorApi)
+                // Abaikan objek posko api unggun bila kebetulan memiliki komponen FlammableTree
+                if (pohon.gameObject.name.IndexOf("Campfire", StringComparison.OrdinalIgnoreCase) >= 0)
+                    continue;
+
+                Vector3 posPohon = pohon.transform.position;
+                float dx = posisiPemain.x - posPohon.x;
+                float dz = posisiPemain.z - posPohon.z;
+                float jarakDatarSq = (dx * dx) + (dz * dz);
+                float selisihY = posisiPemain.y - posPohon.y;
+
+                // Cek paparan asap tebal di sekitar pohon hingga menjalar ke atas
+                float intAsap = pohon.IntensitasAsap;
+                if (intAsap > 0.02f && jarakDatarSq < rAsapSq && selisihY >= -4f && selisihY <= tinggiKolomAsap)
                 {
-                    maksFaktorApi = faktorPanas;
+                    float jarakDatar = Mathf.Sqrt(jarakDatarSq);
+                    float faktorDekat = 1f - Mathf.Clamp01(jarakDatar / radiusPaparanAsap);
+                    // Kuadrat halus agar makin dekat ke pusat kepulan asap makin terasa pekat
+                    float kontribusi = intAsap * Mathf.Lerp(0.25f, 1f, faktorDekat * faktorDekat);
+                    totalFaktorAsap += kontribusi;
+                }
+
+                // Cek bahaya panas kobaran api langsung
+                float intApi = pohon.IntensitasApi;
+                if (intApi > 0.05f && jarakDatarSq < rApiSq && Mathf.Abs(selisihY) <= 6f)
+                {
+                    float jarakDatar = Mathf.Sqrt(jarakDatarSq);
+                    float faktorPanas = (1f - Mathf.Clamp01(jarakDatar / radiusPanasApi)) * intApi;
+                    if (faktorPanas > maksFaktorApi)
+                    {
+                        maksFaktorApi = faktorPanas;
+                    }
+                }
+            }
+        }
+
+        if (adaGambut)
+        {
+            float rAsapGambut = radiusPaparanAsap * 0.72f;
+            float rAsapGambutSq = rAsapGambut * rAsapGambut;
+            float rBaraGambut = Mathf.Max(2.2f, radiusPanasApi * 0.65f);
+            float rBaraGambutSq = rBaraGambut * rBaraGambut;
+
+            for (int i = 0; i < daftarGambut.Count; i++)
+            {
+                PeatFire gambut = daftarGambut[i];
+                if (gambut == null || gambut.IsPadam) continue;
+
+                Vector3 posGambut = gambut.transform.position;
+                float dx = posisiPemain.x - posGambut.x;
+                float dz = posisiPemain.z - posGambut.z;
+                float jarakDatarSq = (dx * dx) + (dz * dz);
+                float selisihY = posisiPemain.y - posGambut.y;
+
+                float intAsap = gambut.IntensitasAsap;
+                if (intAsap > 0.02f && jarakDatarSq < rAsapGambutSq && selisihY >= -3f && selisihY <= tinggiKolomAsap * 0.7f)
+                {
+                    float jarakDatar = Mathf.Sqrt(jarakDatarSq);
+                    float faktorDekat = 1f - Mathf.Clamp01(jarakDatar / rAsapGambut);
+                    totalFaktorAsap += intAsap * 0.75f * Mathf.Lerp(0.20f, 1f, faktorDekat * faktorDekat);
+                }
+
+                float intBara = gambut.IntensitasApi;
+                if (intBara > 0.05f && jarakDatarSq < rBaraGambutSq && Mathf.Abs(selisihY) <= 4f)
+                {
+                    float jarakDatar = Mathf.Sqrt(jarakDatarSq);
+                    float faktorPanas = (1f - Mathf.Clamp01(jarakDatar / rBaraGambut)) * intBara * 0.8f;
+                    if (faktorPanas > maksFaktorApi)
+                    {
+                        maksFaktorApi = faktorPanas;
+                    }
                 }
             }
         }

@@ -197,8 +197,8 @@ public class GameMenuController : MonoBehaviour
 
         if (_status == StatusLayarMenu.PauseMenu && _teksInfoSesiPause != null)
         {
-            int padam = FlammableTree.JumlahApiDipadamkan;
-            int aktif = FlammableTree.HitungApiPohonAktif();
+            int padam = FlammableTree.JumlahApiDipadamkan + PeatFire.JumlahApiGambutDipadamkan;
+            int aktif = FlammableTree.HitungApiPohonAktif() + PeatFire.HitungApiGambutAktif();
             _teksInfoSesiPause.text = $"Api Dipadamkan: {padam}   •   Sisa Titik Api: {aktif}";
         }
     }
@@ -260,6 +260,7 @@ public class GameMenuController : MonoBehaviour
             PlayerStats.Instance.ResetSemuaStats();
         }
         FlammableTree.ResetCounterApiDipadamkan();
+        PeatFire.ResetCounterApiGambutDipadamkan();
 
         SetStatusMenu(StatusLayarMenu.SedangBermain, false);
     }

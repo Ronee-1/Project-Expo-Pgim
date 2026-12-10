@@ -123,6 +123,8 @@ public class PlayerHUD : MonoBehaviour
     private int _sisaApiAktifTerakhir = -1;
     private float _skalaCounterKanan = 1f;
     private float _flashSuksesCounter = 0f;
+    private float _timerPeringatanGaliGambut = 0f;
+    private float _timerInfoGambutTerbuka = 0f;
 
     // Cache aset prosedural agar bersih saat OnDestroy
     private readonly List<Texture2D> _teksturRuntime = new List<Texture2D>();
@@ -139,6 +141,7 @@ public class PlayerHUD : MonoBehaviour
 
     private Sprite _spriteTanganKosong;
     private Sprite _spriteIkonApar;
+    private Sprite _spriteIkonEmberAir;
     private Sprite _spriteIkonCangkul;
     private Sprite _spriteIkonJaring;
     private Sprite _spriteIkonMedkit;
@@ -158,6 +161,31 @@ public class PlayerHUD : MonoBehaviour
 
         SiapkanFontDanSpriteProsedural();
         BangunSeluruhAntarmukaHUD();
+    }
+
+    private void OnEnable()
+    {
+        PeatFire.OnPeringatanGaliTerlebihDahulu -= SaatPeringatanGaliGambut;
+        PeatFire.OnPeringatanGaliTerlebihDahulu += SaatPeringatanGaliGambut;
+        PeatFire.OnGambutTerbukaGlobal -= SaatGambutTerbukaUI;
+        PeatFire.OnGambutTerbukaGlobal += SaatGambutTerbukaUI;
+    }
+
+    private void OnDisable()
+    {
+        PeatFire.OnPeringatanGaliTerlebihDahulu -= SaatPeringatanGaliGambut;
+        PeatFire.OnGambutTerbukaGlobal -= SaatGambutTerbukaUI;
+    }
+
+    private void SaatPeringatanGaliGambut(PeatFire gambut)
+    {
+        _timerPeringatanGaliGambut = 2.6f;
+    }
+
+    private void SaatGambutTerbukaUI(PeatFire gambut)
+    {
+        _timerPeringatanGaliGambut = 0f;
+        _timerInfoGambutTerbuka = 2.2f;
     }
 
     private void Start()
@@ -221,6 +249,12 @@ public class PlayerHUD : MonoBehaviour
 
     public void SegarkanReferensiPemain()
     {
+        PeatFire.OnPeringatanGaliTerlebihDahulu -= SaatPeringatanGaliGambut;
+        PeatFire.OnPeringatanGaliTerlebihDahulu += SaatPeringatanGaliGambut;
+        PeatFire.OnGambutTerbukaGlobal -= SaatGambutTerbukaUI;
+        PeatFire.OnGambutTerbukaGlobal += SaatGambutTerbukaUI;
+        _timerPeringatanGaliGambut = 0f;
+        _timerInfoGambutTerbuka = 0f;
         _nilaiCounterTerakhir = -1;
         _sisaApiAktifTerakhir = -1;
         _flashSuksesCounter = 0f;
@@ -826,7 +860,7 @@ public class PlayerHUD : MonoBehaviour
         rtPrompt.anchorMin = new Vector2(0.5f, 0.5f);
         rtPrompt.anchorMax = new Vector2(0.5f, 0.5f);
         rtPrompt.anchoredPosition = new Vector2(0f, -48f);
-        rtPrompt.sizeDelta = new Vector2(300f, 36f);
+        rtPrompt.sizeDelta = new Vector2(460f, 36f);
 
         Image promptBg = _panelPromptAmbil.AddComponent<Image>();
         promptBg.sprite = _spriteKotakBulat;
@@ -954,8 +988,8 @@ public class PlayerHUD : MonoBehaviour
     {
         if (_rectPanelCounterKanan == null) return;
 
-        int padamSaatIni = FlammableTree.JumlahApiDipadamkan;
-        int sisaAktif = FlammableTree.HitungApiPohonAktif();
+        int padamSaatIni = FlammableTree.JumlahApiDipadamkan + PeatFire.JumlahApiGambutDipadamkan;
+        int sisaAktif = FlammableTree.HitungApiPohonAktif() + PeatFire.HitungApiGambutAktif();
 
         if (_nilaiCounterTerakhir >= 0 && padamSaatIni > _nilaiCounterTerakhir)
         {
@@ -1029,7 +1063,35 @@ public class PlayerHUD : MonoBehaviour
             _rectContainerStatus.localScale = Vector3.one * Mathf.Clamp(skalaPanelStatus, 0.4f, 2f);
         }
 
+        if (_timerPeringatanGaliGambut > 0f)
+        {
+            _timerPeringatanGaliGambut = Mathf.Max(0f, _timerPeringatanGaliGambut - dt);
+        }
+        if (_timerInfoGambutTerbuka > 0f)
+        {
+            _timerInfoGambutTerbuka = Mathf.Max(0f, _timerInfoGambutTerbuka - dt);
+        }
+
         _daftarStatusAktif.Clear();
+
+        if (_timerPeringatanGaliGambut > 0f)
+        {
+            _daftarStatusAktif.Add(new InfoStatusAktif
+            {
+                judul = "GALI TANAH GAMBUT DULU!",
+                subjudul = "Gunakan Cangkul [2] sebelum menyiram api gambut!",
+                warnaAksen = new Color(1.0f, 0.62f, 0.14f, 1f)
+            });
+        }
+        else if (_timerInfoGambutTerbuka > 0f)
+        {
+            _daftarStatusAktif.Add(new InfoStatusAktif
+            {
+                judul = "BARA GAMBUT TERBUKA!",
+                subjudul = "Padamkan dengan APAR [1] atau Ember Air!",
+                warnaAksen = new Color(0.32f, 0.92f, 0.64f, 1f)
+            });
+        }
 
         if (playerStats != null)
         {
@@ -1044,7 +1106,7 @@ public class PlayerHUD : MonoBehaviour
             }
             else
             {
-                // 1. Terkena panas kobaran api
+                // 1. Terkena panas kobaran api atau bahaya air sungai
                 if (playerStats.SedangTerkenaPanasApi)
                 {
                     _daftarStatusAktif.Add(new InfoStatusAktif
@@ -1052,6 +1114,16 @@ public class PlayerHUD : MonoBehaviour
                         judul = "KEPANASAN API!",
                         subjudul = "Menjauh dari kobaran api pohon!",
                         warnaAksen = new Color(1.0f, 0.26f, 0.12f, 1f)
+                    });
+                }
+
+                if (WaterHazard.SedangTerkenaBahayaAir)
+                {
+                    _daftarStatusAktif.Add(new InfoStatusAktif
+                    {
+                        judul = "BAHAYA AIR SUNGAI!",
+                        subjudul = "Health berkurang di dalam air — segera naik ke darat!",
+                        warnaAksen = new Color(0.20f, 0.78f, 0.96f, 1f)
                     });
                 }
 
@@ -1322,8 +1394,10 @@ public class PlayerHUD : MonoBehaviour
         {
             case JenisItemTangan.AparPemadam:
                 return slot.toolBawaanPermanen ? "Tahan Klik Kiri: Semprot Busa" : "Tahan Klik Kiri: Semprot  •  [G] Jatuhkan";
+            case JenisItemTangan.EmberAir:
+                return slot.toolBawaanPermanen ? "Klik Kiri: Siram Air" : "Klik Kiri: Siram Air  •  [G] Jatuhkan";
             case JenisItemTangan.Cangkul:
-                return "Klik Kiri: Cangkul Sekat Bakar";
+                return "Klik Kiri: Cangkul Sekat Bakar & Gambut";
             case JenisItemTangan.Jaring:
                 return "Klik Kiri: Ayunkan Jaring";
             default:
@@ -1365,8 +1439,37 @@ public class PlayerHUD : MonoBehaviour
             if (!_panelPromptAmbil.activeSelf) _panelPromptAmbil.SetActive(true);
             string label = $"[E] Ambil {target.namaItem}";
             if (_teksPromptAmbil.text != label) _teksPromptAmbil.text = label;
+            _teksPromptAmbil.color = new Color(0.98f, 0.85f, 0.35f, 1f);
+            return;
         }
-        else if (_panelPromptAmbil.activeSelf)
+
+        PeatFire gambut = playerHotbar != null ? playerHotbar.TargetGambutSaatIni : null;
+        if (gambut != null && !gambut.IsPadam)
+        {
+            if (!_panelPromptAmbil.activeSelf) _panelPromptAmbil.SetActive(true);
+            string label;
+            Color warnaTeks;
+            if (!gambut.sudahDigali)
+            {
+                int persenGali = Mathf.RoundToInt(gambut.ProgresGalian * 100f);
+                label = persenGali > 0
+                    ? $"Api Gambut — Gali dengan Cangkul [2] ({persenGali}%)"
+                    : "Api Gambut Bawah Tanah — Gali dengan Cangkul [2]";
+                warnaTeks = new Color(1.0f, 0.74f, 0.28f, 1f);
+            }
+            else
+            {
+                int sisaApi = Mathf.CeilToInt(gambut.healthApi);
+                label = $"Bara Gambut Terbuka ({sisaApi}%) — Siram APAR [1] / Ember Air";
+                warnaTeks = new Color(0.45f, 0.92f, 1.0f, 1f);
+            }
+
+            if (_teksPromptAmbil.text != label) _teksPromptAmbil.text = label;
+            _teksPromptAmbil.color = warnaTeks;
+            return;
+        }
+
+        if (_panelPromptAmbil.activeSelf)
         {
             _panelPromptAmbil.SetActive(false);
         }
@@ -1381,6 +1484,11 @@ public class PlayerHUD : MonoBehaviour
         {
             float p = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 6f);
             targetWarna = new Color(0.85f, 0.18f, 0.04f, Mathf.Lerp(0.22f, 0.38f, p));
+        }
+        else if (WaterHazard.SedangTerkenaBahayaAir)
+        {
+            float p = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 5.2f);
+            targetWarna = new Color(0.08f, 0.42f, 0.55f, Mathf.Lerp(0.18f, 0.34f, p));
         }
         else if (playerStats.SedangTerpaparAsap)
         {
@@ -1416,6 +1524,7 @@ public class PlayerHUD : MonoBehaviour
 
         _spriteTanganKosong = BuatSpriteIkonTangan(64);
         _spriteIkonApar = BuatSpriteIkonTabungApar(64);
+        _spriteIkonEmberAir = BuatSpriteIkonEmberAir(64);
         _spriteIkonCangkul = BuatSpriteIkonCangkul(64);
         _spriteIkonJaring = BuatSpriteIkonJaring(64);
         _spriteIkonMedkit = BuatSpriteIkonKotakMedkit(64);
@@ -1429,6 +1538,7 @@ public class PlayerHUD : MonoBehaviour
         switch (jenis)
         {
             case JenisItemTangan.AparPemadam: return _spriteIkonApar;
+            case JenisItemTangan.EmberAir: return _spriteIkonEmberAir;
             case JenisItemTangan.Cangkul: return _spriteIkonCangkul;
             case JenisItemTangan.Jaring: return _spriteIkonJaring;
             case JenisItemTangan.Medkit: return _spriteIkonMedkit;
@@ -1614,6 +1724,17 @@ public class PlayerHUD : MonoBehaviour
         IsiGarisTebal(tex, new Vector2(size * 0.42f, size * 0.77f), new Vector2(size * 0.65f, size * 0.82f), size * 0.055f);
         IsiGarisTebal(tex, new Vector2(size * 0.52f, size * 0.72f), new Vector2(size * 0.74f, size * 0.52f), size * 0.055f);
         IsiGarisTebal(tex, new Vector2(size * 0.74f, size * 0.52f), new Vector2(size * 0.80f, size * 0.34f), size * 0.09f);
+        return DaftarkanSprite(tex, Vector4.zero);
+    }
+
+    private Sprite BuatSpriteIkonEmberAir(int size)
+    {
+        Texture2D tex = BuatKanvasKosong(size);
+        // Badan ember trapesium + bibir atas + gagang melengkung + tetesan air
+        IsiKotakHalus(tex, size * 0.50f, size * 0.38f, size * 0.46f, size * 0.42f, 6f);
+        IsiKotakHalus(tex, size * 0.50f, size * 0.58f, size * 0.54f, size * 0.09f, 3f);
+        IsiGarisTebal(tex, new Vector2(size * 0.27f, size * 0.60f), new Vector2(size * 0.50f, size * 0.82f), size * 0.055f);
+        IsiGarisTebal(tex, new Vector2(size * 0.50f, size * 0.82f), new Vector2(size * 0.73f, size * 0.60f), size * 0.055f);
         return DaftarkanSprite(tex, Vector4.zero);
     }
 
