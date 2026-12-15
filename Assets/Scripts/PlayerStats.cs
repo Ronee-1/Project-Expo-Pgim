@@ -45,18 +45,21 @@ public class PlayerStats : MonoBehaviour
     [Tooltip("Damage ke Health per detik saat Oksigen habis (0%).")]
     [SerializeField] private float damageSesakNapasPerDetik = 9f;
 
+    private const int VersiTuningSprintTerbaru = 1;
+
     [Header("Sprint (Stamina Lari)")]
     [SerializeField] private float maxSprint = 100f;
     [SerializeField] private float sprint = 100f;
-    [Tooltip("Konsumsi Sprint per detik selama berlari cepat.")]
-    [SerializeField] private float kurasSprintPerDetik = 22f;
+    [Tooltip("Konsumsi Sprint per detik selama berlari cepat (10 = durasi sprint penuh ~10 detik).")]
+    [SerializeField] private float kurasSprintPerDetik = 10f;
     [Tooltip("Kecepatan pemulihan Sprint per detik saat berhenti sprint.")]
-    [SerializeField] private float pulihSprintPerDetik = 20f;
+    [SerializeField] private float pulihSprintPerDetik = 22f;
     [Tooltip("Jeda (detik) setelah berhenti lari sebelum Sprint mulai terisi kembali.")]
-    [SerializeField] private float jedaPulihSprint = 0.65f;
+    [SerializeField] private float jedaPulihSprint = 0.55f;
     [Range(0.05f, 0.5f)]
     [Tooltip("Rasio minimum Sprint yang harus pulih kembali setelah habis total (mencegah efek patah-patah).")]
-    [SerializeField] private float ambangPulihKeletihan = 0.18f;
+    [SerializeField] private float ambangPulihKeletihan = 0.15f;
+    [SerializeField, HideInInspector] private int _versiTuningSprint = 0;
 
     [Header("Bahaya Panas Kobaran Api")]
     [Tooltip("Jarak dari batang pohon terbakar yang menyebabkan luka bakar pada Health.")]
@@ -99,8 +102,41 @@ public class PlayerStats : MonoBehaviour
     public float IntensitasPaparanAsap => _intensitasPaparanAsap;
     public bool IsMati => health <= 0f;
 
+    private void OnValidate()
+    {
+        TerapkanMigrasiTuningSprintJikaPerlu();
+    }
+
+    private void TerapkanMigrasiTuningSprintJikaPerlu()
+    {
+        if (_versiTuningSprint >= VersiTuningSprintTerbaru)
+            return;
+
+        // Migrasi nilai lama (kurasSprintPerDetik = 22 -> ~4.5 detik) ke durasi sprint lebih panjang (~10 detik)
+        if (kurasSprintPerDetik >= 18f || kurasSprintPerDetik <= 0.05f)
+        {
+            kurasSprintPerDetik = 10f;
+        }
+        if (pulihSprintPerDetik < 22f)
+        {
+            pulihSprintPerDetik = 22f;
+        }
+        if (jedaPulihSprint > 0.55f)
+        {
+            jedaPulihSprint = 0.55f;
+        }
+        if (ambangPulihKeletihan > 0.15f)
+        {
+            ambangPulihKeletihan = 0.15f;
+        }
+
+        _versiTuningSprint = VersiTuningSprintTerbaru;
+    }
+
     private void Awake()
     {
+        TerapkanMigrasiTuningSprintJikaPerlu();
+
         if (Instance == null || Instance == this)
         {
             Instance = this;
@@ -264,6 +300,7 @@ public class PlayerStats : MonoBehaviour
 
     public void ResetSemuaStats()
     {
+        TerapkanMigrasiTuningSprintJikaPerlu();
         maxHealth = Mathf.Max(1f, maxHealth);
         maxOxygen = Mathf.Max(1f, maxOxygen);
         maxSprint = Mathf.Max(1f, maxSprint);

@@ -125,6 +125,21 @@ public class PlayerHUD : MonoBehaviour
     private float _flashSuksesCounter = 0f;
     private float _timerPeringatanGaliGambut = 0f;
     private float _timerInfoGambutTerbuka = 0f;
+    private float _timerNotifikasiCollectible = 0f;
+    private string _judulNotifikasiCollectible = "";
+    private string _subjudulNotifikasiCollectible = "";
+    private Color _warnaNotifikasiCollectible = new Color(0.98f, 0.82f, 0.28f, 1f);
+
+    // UI Jam & Siklus Waktu (Tengah-Atas Layar)
+    private Image _borderJamTengahAtas;
+    private Image _bgIkonJamAtas;
+    private Image _ikonJamAtas;
+    private Text _teksJamTengahAtas;
+    private Text _teksFaseWaktuAtas;
+    private RectTransform _fillProgresWaktuAtas;
+    private Image _imgProgresWaktuAtas;
+    private string _teksJamTerakhir = "";
+    private string _teksFaseTerakhir = "";
 
     // Cache aset prosedural agar bersih saat OnDestroy
     private readonly List<Texture2D> _teksturRuntime = new List<Texture2D>();
@@ -144,10 +159,13 @@ public class PlayerHUD : MonoBehaviour
     private Sprite _spriteIkonEmberAir;
     private Sprite _spriteIkonCangkul;
     private Sprite _spriteIkonJaring;
+    private Sprite _spriteIkonPeta;
     private Sprite _spriteIkonMedkit;
     private Sprite _spriteIkonTabungO2;
     private Sprite _spriteIkonKapak;
     private Sprite _spriteIkonUmum;
+    private Sprite _spriteIkonMatahari;
+    private Sprite _spriteIkonBulanSabit;
     private Sprite _spriteVignette;
 
     private void Awake()
@@ -225,6 +243,7 @@ public class PlayerHUD : MonoBehaviour
         if (dt <= 0f) dt = 0.016f;
 
         PerbaruiBarStats(dt, false);
+        PerbaruiJamSiklusTengahAtas();
         PerbaruiStatusBesarTengahLayar(dt);
         PerbaruiCounterApiKanan(dt);
         PerbaruiAnimasiSlotDanMuatan(dt);
@@ -258,6 +277,8 @@ public class PlayerHUD : MonoBehaviour
         _nilaiCounterTerakhir = -1;
         _sisaApiAktifTerakhir = -1;
         _flashSuksesCounter = 0f;
+        _teksJamTerakhir = "";
+        _teksFaseTerakhir = "";
         playerStats = null;
         if (playerHotbar != null)
         {
@@ -349,6 +370,9 @@ public class PlayerHUD : MonoBehaviour
         // 6. Petunjuk Singkat Pause & Pengaturan di Kiri-Atas Layar
         BangunPetunjukPauseKiriAtas();
 
+        // 7. Panel Jam & Fase Siklus Waktu di Tengah-Atas Layar
+        BangunPanelJamTengahAtas();
+
         if (!GameMenuController.IsGameplayActive)
         {
             SetHudTampil(false);
@@ -389,6 +413,168 @@ public class PlayerHUD : MonoBehaviour
             new Color(0.92f, 0.95f, 0.99f, 0.90f)
         );
         SetStretchPenuh(txt.GetComponent<RectTransform>());
+    }
+
+    private void BangunPanelJamTengahAtas()
+    {
+        GameObject clockRoot = BuatUIObject("Panel_HUD_JamTengahAtas", transform);
+        RectTransform rt = clockRoot.GetComponent<RectTransform>();
+        rt.anchorMin = new Vector2(0.5f, 1f);
+        rt.anchorMax = new Vector2(0.5f, 1f);
+        rt.pivot = new Vector2(0.5f, 1f);
+        rt.anchoredPosition = new Vector2(0f, -22f);
+        rt.sizeDelta = new Vector2(236f, 66f);
+
+        Image bg = clockRoot.AddComponent<Image>();
+        bg.sprite = _spriteKotakBulat;
+        bg.type = Image.Type.Sliced;
+        bg.color = new Color(0.05f, 0.07f, 0.11f, 0.84f);
+        bg.raycastTarget = false;
+
+        GameObject borderObj = BuatUIObject("BorderJam", clockRoot.transform);
+        SetStretchPenuh(borderObj.GetComponent<RectTransform>());
+        _borderJamTengahAtas = borderObj.AddComponent<Image>();
+        _borderJamTengahAtas.sprite = _spriteBorderBulat;
+        _borderJamTengahAtas.type = Image.Type.Sliced;
+        _borderJamTengahAtas.color = new Color(0.68f, 0.74f, 1.0f, 0.35f);
+        _borderJamTengahAtas.raycastTarget = false;
+
+        // Lencana ikon Matahari / Bulan di sisi kiri kartu jam
+        GameObject badgeObj = BuatUIObject("BadgeIkonWaktu", clockRoot.transform);
+        RectTransform rtBadge = badgeObj.GetComponent<RectTransform>();
+        rtBadge.anchorMin = new Vector2(0f, 0.5f);
+        rtBadge.anchorMax = new Vector2(0f, 0.5f);
+        rtBadge.pivot = new Vector2(0f, 0.5f);
+        rtBadge.anchoredPosition = new Vector2(14f, 2f);
+        rtBadge.sizeDelta = new Vector2(40f, 40f);
+
+        _bgIkonJamAtas = badgeObj.AddComponent<Image>();
+        _bgIkonJamAtas.sprite = _spriteKotakBulat;
+        _bgIkonJamAtas.type = Image.Type.Sliced;
+        _bgIkonJamAtas.color = new Color(0.16f, 0.20f, 0.32f, 0.92f);
+        _bgIkonJamAtas.raycastTarget = false;
+
+        GameObject glyphObj = BuatUIObject("IkonMatahariBulan", badgeObj.transform);
+        RectTransform rtGlyph = glyphObj.GetComponent<RectTransform>();
+        rtGlyph.anchorMin = new Vector2(0.5f, 0.5f);
+        rtGlyph.anchorMax = new Vector2(0.5f, 0.5f);
+        rtGlyph.sizeDelta = new Vector2(26f, 26f);
+        _ikonJamAtas = glyphObj.AddComponent<Image>();
+        _ikonJamAtas.sprite = _spriteIkonMatahari;
+        _ikonJamAtas.color = new Color(0.75f, 0.80f, 1.0f, 1f);
+        _ikonJamAtas.raycastTarget = false;
+
+        // Angka jam besar (mis. 04:45)
+        _teksJamTengahAtas = BuatTeks(
+            clockRoot.transform,
+            "TeksJamUtama",
+            "04:45",
+            24,
+            FontStyle.Bold,
+            TextAnchor.LowerLeft,
+            new Color(0.97f, 0.98f, 1.0f, 0.98f)
+        );
+        RectTransform rtJam = _teksJamTengahAtas.GetComponent<RectTransform>();
+        rtJam.anchorMin = new Vector2(0f, 0.42f);
+        rtJam.anchorMax = new Vector2(1f, 1f);
+        rtJam.offsetMin = new Vector2(66f, 0f);
+        rtJam.offsetMax = new Vector2(-14f, -6f);
+
+        // Label fase waktu & hari (mis. SUBUH • HARI 1)
+        _teksFaseWaktuAtas = BuatTeks(
+            clockRoot.transform,
+            "TeksFaseWaktu",
+            "SUBUH  •  HARI 1",
+            11,
+            FontStyle.Bold,
+            TextAnchor.UpperLeft,
+            new Color(0.72f, 0.78f, 1.0f, 0.94f)
+        );
+        RectTransform rtFase = _teksFaseWaktuAtas.GetComponent<RectTransform>();
+        rtFase.anchorMin = new Vector2(0f, 0f);
+        rtFase.anchorMax = new Vector2(1f, 0.44f);
+        rtFase.offsetMin = new Vector2(67f, 9f);
+        rtFase.offsetMax = new Vector2(-14f, 0f);
+
+        // Bar progres tipis sepanjang dasar kartu jam
+        GameObject trackObj = BuatUIObject("TrackSiklusHari", clockRoot.transform);
+        RectTransform rtTrack = trackObj.GetComponent<RectTransform>();
+        rtTrack.anchorMin = new Vector2(0f, 0f);
+        rtTrack.anchorMax = new Vector2(1f, 0f);
+        rtTrack.pivot = new Vector2(0.5f, 0f);
+        rtTrack.offsetMin = new Vector2(14f, 5f);
+        rtTrack.offsetMax = new Vector2(-14f, 8.5f);
+
+        Image trackImg = trackObj.AddComponent<Image>();
+        trackImg.color = new Color(1f, 1f, 1f, 0.10f);
+        trackImg.raycastTarget = false;
+
+        GameObject fillObj = BuatUIObject("FillSiklusHari", trackObj.transform);
+        _fillProgresWaktuAtas = fillObj.GetComponent<RectTransform>();
+        SetStretchPenuh(_fillProgresWaktuAtas);
+        _imgProgresWaktuAtas = fillObj.AddComponent<Image>();
+        _imgProgresWaktuAtas.color = new Color(0.68f, 0.74f, 1.0f, 0.90f);
+        _imgProgresWaktuAtas.raycastTarget = false;
+    }
+
+    private void PerbaruiJamSiklusTengahAtas()
+    {
+        if (_teksJamTengahAtas == null) return;
+
+        DayNightCycleSystem siklus = DayNightCycleSystem.Instance != null
+            ? DayNightCycleSystem.Instance
+            : DayNightCycleSystem.PastikanTersedia();
+        if (siklus == null) return;
+
+        string strJam = siklus.TeksJam24;
+        if (_teksJamTerakhir != strJam)
+        {
+            _teksJamTerakhir = strJam;
+            _teksJamTengahAtas.text = strJam;
+        }
+
+        string strFase = $"{siklus.NamaFaseSaatIni}  •  HARI {siklus.HariKe}";
+        Color aksen = siklus.WarnaAksenFaseSaatIni;
+
+        if (_teksFaseTerakhir != strFase)
+        {
+            _teksFaseTerakhir = strFase;
+            if (_teksFaseWaktuAtas != null)
+            {
+                _teksFaseWaktuAtas.text = strFase;
+                _teksFaseWaktuAtas.color = Color.Lerp(aksen, Color.white, 0.22f);
+            }
+        }
+
+        if (_ikonJamAtas != null)
+        {
+            bool pakaiIkonBulan = siklus.AdalahMalamAtauSubuhGelap;
+            Sprite targetSprite = pakaiIkonBulan ? _spriteIkonBulanSabit : _spriteIkonMatahari;
+            if (_ikonJamAtas.sprite != targetSprite)
+            {
+                _ikonJamAtas.sprite = targetSprite;
+            }
+            _ikonJamAtas.color = aksen;
+        }
+
+        if (_bgIkonJamAtas != null)
+        {
+            _bgIkonJamAtas.color = new Color(aksen.r * 0.24f, aksen.g * 0.24f, aksen.b * 0.28f, 0.92f);
+        }
+
+        if (_borderJamTengahAtas != null)
+        {
+            _borderJamTengahAtas.color = new Color(aksen.r, aksen.g, aksen.b, 0.34f);
+        }
+
+        if (_fillProgresWaktuAtas != null)
+        {
+            _fillProgresWaktuAtas.anchorMax = new Vector2(siklus.RasioHari01, 1f);
+        }
+        if (_imgProgresWaktuAtas != null)
+        {
+            _imgProgresWaktuAtas.color = new Color(aksen.r, aksen.g, aksen.b, 0.90f);
+        }
     }
 
     private void BangunVignetteLayar()
@@ -675,13 +861,18 @@ public class PlayerHUD : MonoBehaviour
 
     private void BangunPanelEmpatSlotTangan()
     {
-        GameObject dockRoot = BuatUIObject("Panel_HUD_4SlotTangan", transform);
+        const float lebarSlot = 82f;
+        const float jarakAntarSlot = 12f;
+        float lebarTotal = (PlayerHotbar.JumlahSlotTangan * lebarSlot) + ((PlayerHotbar.JumlahSlotTangan - 1) * jarakAntarSlot);
+        float lebarDock = lebarTotal + 28f;
+
+        GameObject dockRoot = BuatUIObject("Panel_HUD_5SlotTangan", transform);
         RectTransform rtDock = dockRoot.GetComponent<RectTransform>();
         rtDock.anchorMin = new Vector2(0.5f, 0f);
         rtDock.anchorMax = new Vector2(0.5f, 0f);
         rtDock.pivot = new Vector2(0.5f, 0f);
         rtDock.anchoredPosition = new Vector2(0f, 26f);
-        rtDock.sizeDelta = new Vector2(392f, 102f);
+        rtDock.sizeDelta = new Vector2(lebarDock, 102f);
 
         Image dockBg = dockRoot.AddComponent<Image>();
         dockBg.sprite = _spriteKotakBulat;
@@ -703,7 +894,7 @@ public class PlayerHUD : MonoBehaviour
         rtBanner.anchorMax = new Vector2(0.5f, 1f);
         rtBanner.pivot = new Vector2(0.5f, 0f);
         rtBanner.anchoredPosition = new Vector2(0f, 8f);
-        rtBanner.sizeDelta = new Vector2(460f, 28f);
+        rtBanner.sizeDelta = new Vector2(Mathf.Max(460f, lebarDock), 28f);
 
         Image bannerBg = infoBanner.AddComponent<Image>();
         bannerBg.sprite = _spriteKotakBulat;
@@ -714,7 +905,7 @@ public class PlayerHUD : MonoBehaviour
         _teksInfoSlotAktif = BuatTeks(
             infoBanner.transform,
             "TeksSlotAktif",
-            "Tangan [1] : APAR",
+            "Slot Tangan [1] : Tangan Kosong",
             13,
             FontStyle.Bold,
             TextAnchor.MiddleCenter,
@@ -722,9 +913,6 @@ public class PlayerHUD : MonoBehaviour
         );
         SetStretchPenuh(_teksInfoSlotAktif.GetComponent<RectTransform>());
 
-        const float lebarSlot = 82f;
-        const float jarakAntarSlot = 12f;
-        float lebarTotal = (PlayerHotbar.JumlahSlotTangan * lebarSlot) + ((PlayerHotbar.JumlahSlotTangan - 1) * jarakAntarSlot);
         float mulaiX = -lebarTotal * 0.5f + (lebarSlot * 0.5f);
 
         for (int i = 0; i < PlayerHotbar.JumlahSlotTangan; i++)
@@ -860,7 +1048,7 @@ public class PlayerHUD : MonoBehaviour
         rtPrompt.anchorMin = new Vector2(0.5f, 0.5f);
         rtPrompt.anchorMax = new Vector2(0.5f, 0.5f);
         rtPrompt.anchoredPosition = new Vector2(0f, -48f);
-        rtPrompt.sizeDelta = new Vector2(460f, 36f);
+        rtPrompt.sizeDelta = new Vector2(540f, 38f);
 
         Image promptBg = _panelPromptAmbil.AddComponent<Image>();
         promptBg.sprite = _spriteKotakBulat;
@@ -1071,24 +1259,40 @@ public class PlayerHUD : MonoBehaviour
         {
             _timerInfoGambutTerbuka = Mathf.Max(0f, _timerInfoGambutTerbuka - dt);
         }
+        if (_timerNotifikasiCollectible > 0f)
+        {
+            _timerNotifikasiCollectible = Mathf.Max(0f, _timerNotifikasiCollectible - dt);
+        }
 
         _daftarStatusAktif.Clear();
 
-        if (_timerPeringatanGaliGambut > 0f)
+        if (_timerNotifikasiCollectible > 0f && !string.IsNullOrEmpty(_judulNotifikasiCollectible))
         {
             _daftarStatusAktif.Add(new InfoStatusAktif
             {
+                judul = _judulNotifikasiCollectible,
+                subjudul = _subjudulNotifikasiCollectible,
+                warnaAksen = _warnaNotifikasiCollectible
+            });
+        }
+
+        if (_timerPeringatanGaliGambut > 0f)
+        {
+            string labelCangkul = FormatLabelAlatDiHotbar(JenisItemTangan.Cangkul, "Cangkul", "Desa");
+            _daftarStatusAktif.Add(new InfoStatusAktif
+            {
                 judul = "GALI TANAH GAMBUT DULU!",
-                subjudul = "Gunakan Cangkul [2] sebelum menyiram api gambut!",
+                subjudul = $"Gunakan {labelCangkul} sebelum menyiram api gambut!",
                 warnaAksen = new Color(1.0f, 0.62f, 0.14f, 1f)
             });
         }
         else if (_timerInfoGambutTerbuka > 0f)
         {
+            string labelApar = FormatLabelAlatDiHotbar(JenisItemTangan.AparPemadam, "APAR", "Hutan");
             _daftarStatusAktif.Add(new InfoStatusAktif
             {
                 judul = "BARA GAMBUT TERBUKA!",
-                subjudul = "Padamkan dengan APAR [1] atau Ember Air!",
+                subjudul = $"Padamkan dengan {labelApar} atau Ember Air!",
                 warnaAksen = new Color(0.32f, 0.92f, 0.64f, 1f)
             });
         }
@@ -1395,11 +1599,19 @@ public class PlayerHUD : MonoBehaviour
             case JenisItemTangan.AparPemadam:
                 return slot.toolBawaanPermanen ? "Tahan Klik Kiri: Semprot Busa" : "Tahan Klik Kiri: Semprot  •  [G] Jatuhkan";
             case JenisItemTangan.EmberAir:
-                return slot.toolBawaanPermanen ? "Klik Kiri: Siram Air" : "Klik Kiri: Siram Air  •  [G] Jatuhkan";
+                if (slot.gunakanMuatan && slot.muatan <= 0.5f)
+                {
+                    return "Kosong (0%) — Dekati Air & [E] Isi Air  •  [G] Jatuhkan";
+                }
+                return slot.toolBawaanPermanen
+                    ? "Klik Kiri: Siram Air  •  [E] Isi Air di Sungai"
+                    : "Klik Kiri: Siram Air  •  [E] Isi Air di Sungai  •  [G] Jatuhkan";
             case JenisItemTangan.Cangkul:
-                return "Klik Kiri: Cangkul Sekat Bakar & Gambut";
+                return slot.toolBawaanPermanen ? "Klik Kiri: Cangkul Sekat Bakar & Gambut" : "Klik Kiri: Cangkul Sekat & Gambut  •  [G] Jatuhkan";
             case JenisItemTangan.Jaring:
-                return "Klik Kiri: Ayunkan Jaring";
+                return slot.toolBawaanPermanen ? "Klik Kiri: Ayunkan Jaring" : "Klik Kiri: Ayunkan Jaring  •  [G] Jatuhkan";
+            case JenisItemTangan.Peta:
+                return slot.toolBawaanPermanen ? "Klik Kiri / [M]: Buka Peta Wilayah" : "Klik Kiri / [M]: Buka Peta  •  [G] Jatuhkan";
             default:
                 return slot.toolBawaanPermanen ? "Klik Kiri: Pakai" : "Klik Kiri: Pakai  •  [G] Jatuhkan";
         }
@@ -1429,6 +1641,27 @@ public class PlayerHUD : MonoBehaviour
         }
     }
 
+    public void TampilkanNotifikasiCollectible(string judul, string subjudul, Color warnaAksen, float durasi = 3.2f)
+    {
+        _judulNotifikasiCollectible = judul;
+        _subjudulNotifikasiCollectible = subjudul;
+        _warnaNotifikasiCollectible = warnaAksen.a > 0.05f ? warnaAksen : new Color(0.98f, 0.82f, 0.28f, 1f);
+        _timerNotifikasiCollectible = Mathf.Max(1.0f, durasi);
+    }
+
+    private string FormatLabelAlatDiHotbar(JenisItemTangan jenis, string namaDefault, string lokasiCollectible)
+    {
+        if (playerHotbar != null)
+        {
+            int idx = playerHotbar.CariIndexSlotBerdasarkanJenis(jenis);
+            if (idx >= 0)
+            {
+                return $"{namaDefault} [{idx + 1}]";
+            }
+        }
+        return $"{namaDefault} (cari di {lokasiCollectible})";
+    }
+
     private void PerbaruiPromptInteraksi()
     {
         if (_panelPromptAmbil == null) return;
@@ -1437,9 +1670,49 @@ public class PlayerHUD : MonoBehaviour
         if (target != null)
         {
             if (!_panelPromptAmbil.activeSelf) _panelPromptAmbil.SetActive(true);
-            string label = $"[E] Ambil {target.namaItem}";
+
+            int slotSudahAda = playerHotbar != null ? playerHotbar.CariIndexSlotBerdasarkanJenis(target.jenisItem) : -1;
+            string label;
+            if (slotSudahAda >= 0 && target.gunakanMuatan)
+            {
+                label = $"[E] Isi Ulang {target.namaItem} (Slot [{slotSudahAda + 1}])";
+            }
+            else if (target.adalahCollectible && !string.IsNullOrEmpty(target.lokasiInterestPoint))
+            {
+                label = $"[E] Ambil {target.namaItem}  •  Collectible ({target.lokasiInterestPoint})";
+            }
+            else
+            {
+                label = $"[E] Ambil {target.namaItem}";
+            }
+
             if (_teksPromptAmbil.text != label) _teksPromptAmbil.text = label;
-            _teksPromptAmbil.color = new Color(0.98f, 0.85f, 0.35f, 1f);
+            _teksPromptAmbil.color = target.warnaIkon.a > 0.1f
+                ? Color.Lerp(target.warnaIkon, Color.white, 0.35f)
+                : new Color(0.98f, 0.85f, 0.35f, 1f);
+            return;
+        }
+
+        // Prompt interaksi [E] Isi Air ketika pemain memegang Ember Air dan menghadap/berada di tepi air sungai
+        if (playerHotbar != null && playerHotbar.SedangMenatapAirUntukEmber)
+        {
+            if (!_panelPromptAmbil.activeSelf) _panelPromptAmbil.SetActive(true);
+
+            string labelAir;
+            Color warnaAir;
+            if (playerHotbar.BisaIsiAirEmberSaatIni)
+            {
+                labelAir = "[E] Isi Air";
+                warnaAir = new Color(0.42f, 0.90f, 1.0f, 1f);
+            }
+            else
+            {
+                labelAir = "Ember Air Sudah Penuh (100%)";
+                warnaAir = new Color(0.72f, 0.92f, 0.98f, 0.88f);
+            }
+
+            if (_teksPromptAmbil.text != labelAir) _teksPromptAmbil.text = labelAir;
+            _teksPromptAmbil.color = warnaAir;
             return;
         }
 
@@ -1451,16 +1724,18 @@ public class PlayerHUD : MonoBehaviour
             Color warnaTeks;
             if (!gambut.sudahDigali)
             {
+                string labelCangkul = FormatLabelAlatDiHotbar(JenisItemTangan.Cangkul, "Cangkul", "Desa");
                 int persenGali = Mathf.RoundToInt(gambut.ProgresGalian * 100f);
                 label = persenGali > 0
-                    ? $"Api Gambut — Gali dengan Cangkul [2] ({persenGali}%)"
-                    : "Api Gambut Bawah Tanah — Gali dengan Cangkul [2]";
+                    ? $"Api Gambut — Gali dengan {labelCangkul} ({persenGali}%)"
+                    : $"Api Gambut Bawah Tanah — Gali dengan {labelCangkul}";
                 warnaTeks = new Color(1.0f, 0.74f, 0.28f, 1f);
             }
             else
             {
+                string labelApar = FormatLabelAlatDiHotbar(JenisItemTangan.AparPemadam, "APAR", "Hutan");
                 int sisaApi = Mathf.CeilToInt(gambut.healthApi);
-                label = $"Bara Gambut Terbuka ({sisaApi}%) — Siram APAR [1] / Ember Air";
+                label = $"Bara Gambut Terbuka ({sisaApi}%) — Siram {labelApar} / Ember Air";
                 warnaTeks = new Color(0.45f, 0.92f, 1.0f, 1f);
             }
 
@@ -1527,10 +1802,63 @@ public class PlayerHUD : MonoBehaviour
         _spriteIkonEmberAir = BuatSpriteIkonEmberAir(64);
         _spriteIkonCangkul = BuatSpriteIkonCangkul(64);
         _spriteIkonJaring = BuatSpriteIkonJaring(64);
+        _spriteIkonPeta = BuatSpriteIkonPeta(64);
         _spriteIkonMedkit = BuatSpriteIkonKotakMedkit(64);
         _spriteIkonTabungO2 = BuatSpriteIkonTabungOksigen(64);
         _spriteIkonKapak = BuatSpriteIkonKapak(64);
         _spriteIkonUmum = BuatSpriteIkonItemUmum(64);
+        _spriteIkonMatahari = BuatSpriteIkonMatahari(48);
+        _spriteIkonBulanSabit = BuatSpriteIkonBulanSabit(48);
+    }
+
+    private Sprite BuatSpriteIkonMatahari(int size)
+    {
+        Texture2D tex = BuatKanvasKosong(size);
+        Vector2 c = new Vector2(size * 0.5f, size * 0.5f);
+        float rInti = size * 0.21f;
+
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), c);
+                float a = Mathf.Clamp01(rInti - d + 0.6f);
+                if (a > 0f) tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+            }
+        }
+
+        // 8 pancaran sinar matahari
+        for (int i = 0; i < 8; i++)
+        {
+            float rad = i * Mathf.PI * 0.25f;
+            Vector2 dir = new Vector2(Mathf.Cos(rad), Mathf.Sin(rad));
+            IsiGarisTebal(tex, c + dir * (size * 0.28f), c + dir * (size * 0.42f), size * 0.065f);
+        }
+
+        return DaftarkanSprite(tex, Vector4.zero);
+    }
+
+    private Sprite BuatSpriteIkonBulanSabit(int size)
+    {
+        Texture2D tex = BuatKanvasKosong(size);
+        Vector2 cUtama = new Vector2(size * 0.48f, size * 0.48f);
+        Vector2 cPotong = new Vector2(size * 0.63f, size * 0.58f);
+        float rUtama = size * 0.34f;
+        float rPotong = size * 0.29f;
+
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                Vector2 p = new Vector2(x + 0.5f, y + 0.5f);
+                float aLuar = Mathf.Clamp01(rUtama - Vector2.Distance(p, cUtama) + 0.6f);
+                float aPotong = Mathf.Clamp01(Vector2.Distance(p, cPotong) - rPotong + 0.6f);
+                float a = aLuar * aPotong;
+                if (a > 0.01f) tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+            }
+        }
+
+        return DaftarkanSprite(tex, Vector4.zero);
     }
 
     private Sprite AmbilSpriteIkonBerdasarkanJenis(JenisItemTangan jenis)
@@ -1541,6 +1869,7 @@ public class PlayerHUD : MonoBehaviour
             case JenisItemTangan.EmberAir: return _spriteIkonEmberAir;
             case JenisItemTangan.Cangkul: return _spriteIkonCangkul;
             case JenisItemTangan.Jaring: return _spriteIkonJaring;
+            case JenisItemTangan.Peta: return _spriteIkonPeta;
             case JenisItemTangan.Medkit: return _spriteIkonMedkit;
             case JenisItemTangan.TabungOksigen: return _spriteIkonTabungO2;
             case JenisItemTangan.Kapak: return _spriteIkonKapak;
@@ -1777,6 +2106,41 @@ public class PlayerHUD : MonoBehaviour
         IsiGarisTebal(tex, pusatHoop + new Vector2(0f, -rHoop * 0.7f), pusatHoop + new Vector2(0f, rHoop * 0.7f), size * 0.032f);
         IsiGarisTebal(tex, pusatHoop + new Vector2(-rHoop * 0.5f, -rHoop * 0.5f), pusatHoop + new Vector2(rHoop * 0.5f, rHoop * 0.5f), size * 0.030f);
         IsiGarisTebal(tex, pusatHoop + new Vector2(-rHoop * 0.5f, rHoop * 0.5f), pusatHoop + new Vector2(rHoop * 0.5f, -rHoop * 0.5f), size * 0.030f);
+        return DaftarkanSprite(tex, Vector4.zero);
+    }
+
+    private Sprite BuatSpriteIkonPeta(int size)
+    {
+        Texture2D tex = BuatKanvasKosong(size);
+        // Bingkai lembaran peta lipat 3 bagian + lekuk alur sungai + pin lokasi
+        Vector2 bl = new Vector2(size * 0.14f, size * 0.18f);
+        Vector2 tl = new Vector2(size * 0.14f, size * 0.78f);
+        Vector2 m1b = new Vector2(size * 0.38f, size * 0.24f);
+        Vector2 m1t = new Vector2(size * 0.38f, size * 0.84f);
+        Vector2 m2b = new Vector2(size * 0.62f, size * 0.16f);
+        Vector2 m2t = new Vector2(size * 0.62f, size * 0.76f);
+        Vector2 br = new Vector2(size * 0.86f, size * 0.22f);
+        Vector2 tr = new Vector2(size * 0.86f, size * 0.82f);
+
+        float tGaris = size * 0.055f;
+        // Garis tepi luar peta lipat
+        IsiGarisTebal(tex, bl, tl, tGaris);
+        IsiGarisTebal(tex, tl, m1t, tGaris);
+        IsiGarisTebal(tex, m1t, m2t, tGaris);
+        IsiGarisTebal(tex, m2t, tr, tGaris);
+        IsiGarisTebal(tex, tr, br, tGaris);
+        IsiGarisTebal(tex, bl, m1b, tGaris);
+        IsiGarisTebal(tex, m1b, m2b, tGaris);
+        IsiGarisTebal(tex, m2b, br, tGaris);
+
+        // Garis lipatan vertikal dalam
+        IsiGarisTebal(tex, m1b, m1t, size * 0.036f);
+        IsiGarisTebal(tex, m2b, m2t, size * 0.036f);
+
+        // Jalur sungai melengkung & titik posisi
+        IsiGarisTebal(tex, new Vector2(size * 0.24f, size * 0.34f), new Vector2(size * 0.50f, size * 0.56f), size * 0.048f);
+        IsiGarisTebal(tex, new Vector2(size * 0.50f, size * 0.56f), new Vector2(size * 0.76f, size * 0.44f), size * 0.048f);
+        IsiCincinAtauLingkaran(tex, new Vector2(size * 0.68f, size * 0.62f), size * 0.075f, 0f);
         return DaftarkanSprite(tex, Vector4.zero);
     }
 

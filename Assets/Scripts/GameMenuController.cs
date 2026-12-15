@@ -22,7 +22,7 @@ public enum StatusLayarMenu
 /// Sistem antarmuka uGUI lengkap untuk:
 /// 1. Start Game Menu (dengan latar pemandangan 3D hutan hidup, panduan kontrol singkat, & mulai permainan).
 /// 2. Pause Menu (buka/tutup dengan tombol [ESC] atau [P], lanjutkan, pengaturan, ulangi sesi, kembali ke menu utama, keluar).
-/// 3. Settings Panel (pengaturan real-time Mouse Sensitivity, Master Volume, SFX Volume, & Ambience Volume).
+/// 3. Settings Panel (pengaturan real-time Mouse Sensitivity, Master Volume, BG Music Volume, SFX Volume, & Ambience Volume).
 /// </summary>
 [DisallowMultipleComponent]
 public class GameMenuController : MonoBehaviour
@@ -77,6 +77,8 @@ public class GameMenuController : MonoBehaviour
     private Text _nilaiMouseSens;
     private Slider _sliderMasterVol;
     private Text _nilaiMasterVol;
+    private Slider _sliderMusicVol;
+    private Text _nilaiMusicVol;
     private Slider _sliderSfxVol;
     private Text _nilaiSfxVol;
     private Slider _sliderAmbienceVol;
@@ -364,8 +366,8 @@ public class GameMenuController : MonoBehaviour
         if (_teksSubjudulSettings != null && diSettings)
         {
             _teksSubjudulSettings.text = statusBaru == StatusLayarMenu.SettingsDariPause
-                ? "Sesuaikan sensitivitas kamera & volume suara (permainan tetap dijeda)"
-                : "Sesuaikan sensitivitas kamera & volume suara sebelum bertugas";
+                ? "Sesuaikan sensitivitas kamera, volume musik latar, & efek suara (permainan tetap dijeda)"
+                : "Sesuaikan sensitivitas kamera, volume musik latar, & efek suara sebelum bertugas";
         }
 
         if (_backdropOverlay != null)
@@ -711,11 +713,11 @@ public class GameMenuController : MonoBehaviour
         AturPosisiBarisAtas(catatanBawah.GetComponent<RectTransform>(), -560f, 26f, 28f);
 
         // Kartu Panduan Kontrol di Sisi Kanan (Bisa Di-toggle)
-        _panelPanduanKontrol = BuatKartuUtama(_panelStartMenu.transform, "Card_PanduanKontrol", new Vector2(520f, 450f));
+        _panelPanduanKontrol = BuatKartuUtama(_panelStartMenu.transform, "Card_PanduanKontrol", new Vector2(545f, 478f));
         RectTransform rtKontrol = _panelPanduanKontrol.GetComponent<RectTransform>();
         rtKontrol.anchorMin = new Vector2(0.5f, 0.5f);
         rtKontrol.anchorMax = new Vector2(0.5f, 0.5f);
-        rtKontrol.anchoredPosition = new Vector2(280f, 0f);
+        rtKontrol.anchoredPosition = new Vector2(288f, 0f);
 
         Text judulKontrol = BuatTeks(
             _panelPanduanKontrol.transform,
@@ -731,34 +733,35 @@ public class GameMenuController : MonoBehaviour
         BuatGarisPemisah(_panelPanduanKontrol.transform, -72f);
 
         string isiKontrol =
-            "<b>[W / A / S / D]</b>   Bergerak ke segala arah\n" +
+            "<b>[W / A / S / D]</b>   Bergerak (Mouse + A/D di udara: Air Strafe)\n" +
             "<b>[Left Shift]</b>        Lari cepat (Sprint)\n" +
+            "<b>[Ctrl / C]</b>           Jongkok (tahan Ctrl / toggle C)\n" +
             "<b>[Space]</b>              Melompat\n" +
             "<b>[Mouse]</b>             Arah pandang kamera FPP\n" +
-            "<b>[1 - 4 / Scroll]</b>   Pilih alat (APAR, Cangkul, Jaring, Slot 4)\n" +
-            "<b>[Klik Kiri]</b>         Semprot APAR / Cangkul / Ayun Jaring\n" +
-            "<b>[E]  &  [G]</b>          Ambil item ke Slot 4  /  Jatuhkan item\n" +
+            "<b>[1 - 5 / Scroll]</b>   Pilih slot alat di Hotbar\n" +
+            "<b>[Klik Kiri / M]</b>    Pakai alat aktif  /  Buka Peta (jika sudah diambil)\n" +
+            "<b>[E]  &  [G]</b>          Ambil collectible alat di map  /  Jatuhkan item\n" +
             "<b>[ESC] / [P]</b>         Buka Pause Menu & Pengaturan";
 
         Text teksKontrol = BuatTeks(
             _panelPanduanKontrol.transform,
             "IsiKontrol",
             isiKontrol,
-            16,
+            15,
             FontStyle.Normal,
             TextAnchor.UpperLeft,
             new Color(0.90f, 0.94f, 0.98f, 0.95f)
         );
         teksKontrol.supportRichText = true;
-        teksKontrol.lineSpacing = 1.42f;
-        AturPosisiBarisAtas(teksKontrol.GetComponent<RectTransform>(), -92f, 270f, 34f);
+        teksKontrol.lineSpacing = 1.40f;
+        AturPosisiBarisAtas(teksKontrol.GetComponent<RectTransform>(), -90f, 294f, 34f);
 
         BuatTombolMenu(
             _panelPanduanKontrol.transform,
             "Btn_TutupKontrol",
             "TUTUP PANDUAN",
-            new Vector2(0f, -374f),
-            new Vector2(448f, 46f),
+            new Vector2(0f, -400f),
+            new Vector2(472f, 46f),
             false,
             false,
             TogglePanduanKontrolStart
@@ -888,7 +891,7 @@ public class GameMenuController : MonoBehaviour
         _panelSettings = BuatUIObject("Panel_Settings", transform);
         SetStretchPenuh(_panelSettings.GetComponent<RectTransform>());
 
-        GameObject card = BuatKartuUtama(_panelSettings.transform, "Settings_Card", new Vector2(640f, 610f));
+        GameObject card = BuatKartuUtama(_panelSettings.transform, "Settings_Card", new Vector2(650f, 666f));
 
         Text badge = BuatTeks(
             card.transform,
@@ -899,7 +902,7 @@ public class GameMenuController : MonoBehaviour
             TextAnchor.MiddleCenter,
             new Color(1.0f, 0.68f, 0.22f, 0.96f)
         );
-        AturPosisiBarisAtas(badge.GetComponent<RectTransform>(), -28f, 22f, 36f);
+        AturPosisiBarisAtas(badge.GetComponent<RectTransform>(), -26f, 22f, 36f);
 
         Text judul = BuatTeks(
             card.transform,
@@ -910,21 +913,21 @@ public class GameMenuController : MonoBehaviour
             TextAnchor.MiddleCenter,
             Color.white
         );
-        AturPosisiBarisAtas(judul.GetComponent<RectTransform>(), -52f, 44f, 36f);
+        AturPosisiBarisAtas(judul.GetComponent<RectTransform>(), -48f, 42f, 36f);
         TambahkanOutlineTeks(judul.gameObject);
 
         _teksSubjudulSettings = BuatTeks(
             card.transform,
             "SubSettings",
-            "Sesuaikan sensitivitas kamera & volume suara",
+            "Sesuaikan sensitivitas kamera, volume musik latar, & efek suara",
             14,
             FontStyle.Normal,
             TextAnchor.MiddleCenter,
             new Color(0.75f, 0.82f, 0.91f, 0.88f)
         );
-        AturPosisiBarisAtas(_teksSubjudulSettings.GetComponent<RectTransform>(), -98f, 26f, 36f);
+        AturPosisiBarisAtas(_teksSubjudulSettings.GetComponent<RectTransform>(), -92f, 24f, 36f);
 
-        BuatGarisPemisah(card.transform, -136f);
+        BuatGarisPemisah(card.transform, -128f);
 
         // 1. Slider Mouse Sensitivity
         BuatBarisSliderPengaturan(
@@ -932,7 +935,7 @@ public class GameMenuController : MonoBehaviour
             "Row_MouseSensitivity",
             "MOUSE SENSITIVITY (KECEPATAN KAMERA)",
             "Kecepatan putaran arah pandang kiri/kanan & atas/bawah",
-            -156f,
+            -144f,
             GameSettings.MinMouseSensitivity,
             GameSettings.MaxMouseSensitivity,
             true,
@@ -949,7 +952,7 @@ public class GameMenuController : MonoBehaviour
             "Row_MasterVolume",
             "MASTER VOLUME (VOLUME UTAMA)",
             "Mengatur keras-lembut seluruh suara permainan secara keseluruhan",
-            -246f,
+            -228f,
             0f,
             1f,
             false,
@@ -960,13 +963,30 @@ public class GameMenuController : MonoBehaviour
             SaatSliderMasterVolumeBerubah
         );
 
-        // 3. Slider SFX Volume (Footsteps & Efek Alat)
+        // 3. Slider BG Music Volume (Musik Latar Menu Utama & Gameplay)
+        BuatBarisSliderPengaturan(
+            card.transform,
+            "Row_MusicVolume",
+            "BG MUSIC VOLUME (VOLUME MUSIK LATAR)",
+            "Mengatur seberapa nyaring musik latar di menu utama & saat bermain",
+            -312f,
+            0f,
+            1f,
+            false,
+            GameSettings.MusicVolume,
+            new Color(0.76f, 0.48f, 1.0f, 1f),
+            out _sliderMusicVol,
+            out _nilaiMusicVol,
+            SaatSliderMusicVolumeBerubah
+        );
+
+        // 4. Slider SFX Volume (Footsteps & Efek Alat)
         BuatBarisSliderPengaturan(
             card.transform,
             "Row_SfxVolume",
             "SFX & FOOTSTEPS VOLUME (EFEK SUARA)",
             "Suara langkah kaki, semprotan APAR, cangkul, jaring, item, & tombol UI",
-            -336f,
+            -396f,
             0f,
             1f,
             false,
@@ -977,13 +997,13 @@ public class GameMenuController : MonoBehaviour
             SaatSliderSfxVolumeBerubah
         );
 
-        // 4. Slider Ambience & Fire Volume
+        // 5. Slider Ambience & Fire Volume
         BuatBarisSliderPengaturan(
             card.transform,
             "Row_AmbienceVolume",
             "AMBIENCE & FIRE VOLUME (SUARA ALAM & API)",
             "Suara gemuruh kobaran api pohon 3D dan hembusan angin hutan",
-            -426f,
+            -480f,
             0f,
             1f,
             false,
@@ -994,14 +1014,14 @@ public class GameMenuController : MonoBehaviour
             SaatSliderAmbienceVolumeBerubah
         );
 
-        BuatGarisPemisah(card.transform, -518f);
+        BuatGarisPemisah(card.transform, -570f);
 
         // Tombol Bawah: Tes Suara, Reset Default, & Kembali
         BuatTombolMenu(
             card.transform,
             "Btn_TesSuara",
             "TES SUARA",
-            new Vector2(-192f, -536f),
+            new Vector2(-192f, -588f),
             new Vector2(168f, 48f),
             false,
             false,
@@ -1012,7 +1032,7 @@ public class GameMenuController : MonoBehaviour
             card.transform,
             "Btn_ResetDefault",
             "RESET DEFAULT",
-            new Vector2(-6f, -536f),
+            new Vector2(-6f, -588f),
             new Vector2(180f, 48f),
             false,
             false,
@@ -1023,7 +1043,7 @@ public class GameMenuController : MonoBehaviour
             card.transform,
             "Btn_SimpanKembali",
             "SIMPAN & KEMBALI",
-            new Vector2(188f, -536f),
+            new Vector2(188f, -588f),
             new Vector2(184f, 48f),
             true,
             false,
@@ -1044,19 +1064,21 @@ public class GameMenuController : MonoBehaviour
 
         float sens = GameSettings.MouseSensitivity;
         float master = GameSettings.MasterVolume;
+        float music = GameSettings.MusicVolume;
         float sfx = GameSettings.SfxVolume;
         float amb = GameSettings.AmbienceVolume;
 
         if (_sliderMouseSens != null) _sliderMouseSens.SetValueWithoutNotify(sens);
         if (_sliderMasterVol != null) _sliderMasterVol.SetValueWithoutNotify(master);
+        if (_sliderMusicVol != null) _sliderMusicVol.SetValueWithoutNotify(music);
         if (_sliderSfxVol != null) _sliderSfxVol.SetValueWithoutNotify(sfx);
         if (_sliderAmbienceVol != null) _sliderAmbienceVol.SetValueWithoutNotify(amb);
 
-        PerbaruiLabelSlider(sens, master, sfx, amb);
+        PerbaruiLabelSlider(sens, master, music, sfx, amb);
         _sedangSinkronisasiSlider = false;
     }
 
-    private void PerbaruiLabelSlider(float sens, float master, float sfx, float amb)
+    private void PerbaruiLabelSlider(float sens, float master, float music, float sfx, float amb)
     {
         if (_nilaiMouseSens != null)
         {
@@ -1064,6 +1086,7 @@ public class GameMenuController : MonoBehaviour
             _nilaiMouseSens.text = $"{Mathf.RoundToInt(sens)}  ({rasioDefault:0.0}x)";
         }
         if (_nilaiMasterVol != null) _nilaiMasterVol.text = $"{Mathf.RoundToInt(master * 100f)}%";
+        if (_nilaiMusicVol != null) _nilaiMusicVol.text = $"{Mathf.RoundToInt(music * 100f)}%";
         if (_nilaiSfxVol != null) _nilaiSfxVol.text = $"{Mathf.RoundToInt(sfx * 100f)}%";
         if (_nilaiAmbienceVol != null) _nilaiAmbienceVol.text = $"{Mathf.RoundToInt(amb * 100f)}%";
     }
@@ -1072,22 +1095,29 @@ public class GameMenuController : MonoBehaviour
     {
         if (_sedangSinkronisasiSlider) return;
         GameSettings.SetMouseSensitivity(nilai);
-        PerbaruiLabelSlider(GameSettings.MouseSensitivity, GameSettings.MasterVolume, GameSettings.SfxVolume, GameSettings.AmbienceVolume);
+        PerbaruiLabelSlider(GameSettings.MouseSensitivity, GameSettings.MasterVolume, GameSettings.MusicVolume, GameSettings.SfxVolume, GameSettings.AmbienceVolume);
     }
 
     private void SaatSliderMasterVolumeBerubah(float nilai)
     {
         if (_sedangSinkronisasiSlider) return;
         GameSettings.SetMasterVolume(nilai);
-        PerbaruiLabelSlider(GameSettings.MouseSensitivity, GameSettings.MasterVolume, GameSettings.SfxVolume, GameSettings.AmbienceVolume);
+        PerbaruiLabelSlider(GameSettings.MouseSensitivity, GameSettings.MasterVolume, GameSettings.MusicVolume, GameSettings.SfxVolume, GameSettings.AmbienceVolume);
         GameAudioManager.Instance?.MainkanPreviewSliderVolume();
+    }
+
+    private void SaatSliderMusicVolumeBerubah(float nilai)
+    {
+        if (_sedangSinkronisasiSlider) return;
+        GameSettings.SetMusicVolume(nilai);
+        PerbaruiLabelSlider(GameSettings.MouseSensitivity, GameSettings.MasterVolume, GameSettings.MusicVolume, GameSettings.SfxVolume, GameSettings.AmbienceVolume);
     }
 
     private void SaatSliderSfxVolumeBerubah(float nilai)
     {
         if (_sedangSinkronisasiSlider) return;
         GameSettings.SetSfxVolume(nilai);
-        PerbaruiLabelSlider(GameSettings.MouseSensitivity, GameSettings.MasterVolume, GameSettings.SfxVolume, GameSettings.AmbienceVolume);
+        PerbaruiLabelSlider(GameSettings.MouseSensitivity, GameSettings.MasterVolume, GameSettings.MusicVolume, GameSettings.SfxVolume, GameSettings.AmbienceVolume);
         GameAudioManager.Instance?.MainkanPreviewSliderVolume();
     }
 
@@ -1095,7 +1125,7 @@ public class GameMenuController : MonoBehaviour
     {
         if (_sedangSinkronisasiSlider) return;
         GameSettings.SetAmbienceVolume(nilai);
-        PerbaruiLabelSlider(GameSettings.MouseSensitivity, GameSettings.MasterVolume, GameSettings.SfxVolume, GameSettings.AmbienceVolume);
+        PerbaruiLabelSlider(GameSettings.MouseSensitivity, GameSettings.MasterVolume, GameSettings.MusicVolume, GameSettings.SfxVolume, GameSettings.AmbienceVolume);
     }
 
     private void TesSuaraDariSettings()

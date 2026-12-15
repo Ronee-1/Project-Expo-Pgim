@@ -132,6 +132,9 @@ public class ProceduralFPPViewmodel : MonoBehaviour
     private Vector3 _cameraBaseLocalPos;
     private Vector3 _lastAppliedHeadBobOffset;
     private Vector3 _currentHeadBobOffset;
+    private bool _hasExplicitCrouchCameraY;
+    private float _explicitCameraLocalY;
+    private float _crouchBlend;
 
     private Vector3 _currentSwayPos;
     private Quaternion _currentSwayRot = Quaternion.identity;
@@ -156,6 +159,18 @@ public class ProceduralFPPViewmodel : MonoBehaviour
     public Transform LeftLegPivot => _leftLegPivot;
     public Transform RightLegPivot => _rightLegPivot;
     public bool HandsVisible => _handsVisible;
+
+    /// <summary>
+    /// Menyinkronkan tinggi dasar kamera FPP dan rasio jongkok (0 = berdiri, 1 = jongkok penuh)
+    /// dari PlayerMovement agar transisi kamera jongkok mulus tanpa berbenturan dengan Head Bobbing.
+    /// </summary>
+    public void SetCrouchCameraState(float targetCameraLocalY, float crouchBlend)
+    {
+        _hasExplicitCrouchCameraY = true;
+        _explicitCameraLocalY = targetCameraLocalY;
+        _crouchBlend = Mathf.Clamp01(crouchBlend);
+        _cameraBaseLocalPos.y = targetCameraLocalY;
+    }
 
     /// <summary>
     /// Menyembunyikan atau menampilkan mesh lengan & tangan FPP tanpa mematikan WeaponMount,
@@ -1003,17 +1018,25 @@ public class ProceduralFPPViewmodel : MonoBehaviour
 
         Transform camTransform = mainCamera.transform;
 
-        Vector3 expectedCamLocalPos = _cameraBaseLocalPos + _lastAppliedHeadBobOffset;
-        if ((camTransform.localPosition - expectedCamLocalPos).sqrMagnitude > 0.0001f)
+        if (_hasExplicitCrouchCameraY)
         {
-            _cameraBaseLocalPos = camTransform.localPosition - _lastAppliedHeadBobOffset;
+            _cameraBaseLocalPos = new Vector3(_cameraBaseLocalPos.x, _explicitCameraLocalY, _cameraBaseLocalPos.z);
+        }
+        else
+        {
+            Vector3 expectedCamLocalPos = _cameraBaseLocalPos + _lastAppliedHeadBobOffset;
+            if ((camTransform.localPosition - expectedCamLocalPos).sqrMagnitude > 0.0001f)
+            {
+                _cameraBaseLocalPos = camTransform.localPosition - _lastAppliedHeadBobOffset;
+            }
         }
 
         Vector3 targetHeadOffset = Vector3.zero;
         if (enableHeadBobbing)
         {
-            float bobX = Mathf.Cos(_bobTimer) * headBobHorizontalAmount * _moveBlend;
-            float bobY = Mathf.Sin(_bobTimer * 2f) * headBobVerticalAmount * _moveBlend;
+            float crouchBobScale = Mathf.Lerp(1f, 0.55f, _crouchBlend);
+            float bobX = Mathf.Cos(_bobTimer) * headBobHorizontalAmount * _moveBlend * crouchBobScale;
+            float bobY = Mathf.Sin(_bobTimer * 2f) * headBobVerticalAmount * _moveBlend * crouchBobScale;
 
             float airDipY = !isGrounded
                 ? Mathf.Clamp(-_smoothedVerticalSpeed * jumpAirborneInertia * 0.5f, -maxJumpInertiaOffset, maxJumpInertiaOffset)
@@ -1101,20 +1124,26 @@ public class ProceduralFPPViewmodel : MonoBehaviour
         Quaternion uprightYawRotation = Quaternion.LookRotation(flatForward, Vector3.up);
 
         bool isRootTilted = Vector3.Angle(playerRoot.up, Vector3.up) > 0.1f;
+        float crouchLegScaleY = Mathf.Lerp(1f, 0.62f, _crouchBlend);
+        float footBaseY = _hipLocalOffset.y - ((legLength + shoeSize.y * 0.85f) * _capsuleScaleRatio);
+        float effectiveHipY = Mathf.Lerp(_hipLocalOffset.y, footBaseY + (_hipLocalOffset.y - footBaseY) * crouchLegScaleY, 1f);
+        Vector3 effectiveHipOffset = new Vector3(_hipLocalOffset.x, effectiveHipY, _hipLocalOffset.z - (_crouchBlend * 0.08f * _capsuleScaleRatio));
+
         if (isRootTilted && mainCamera != null)
         {
             Vector3 headAnchorWorld = mainCamera.transform.parent == playerRoot
                 ? playerRoot.TransformPoint(_cameraBaseLocalPos)
                 : mainCamera.transform.position;
 
-            float worldHipY = playerRoot.position.y + (_hipLocalOffset.y * playerRoot.lossyScale.y);
-            Vector3 forwardWorldOffset = uprightYawRotation * new Vector3(0f, 0f, _hipLocalOffset.z * playerRoot.lossyScale.z);
+            float worldHipY = playerRoot.position.y + (effectiveHipOffset.y * playerRoot.lossyScale.y);
+            Vector3 forwardWorldOffset = uprightYawRotation * new Vector3(0f, 0f, effectiveHipOffset.z * playerRoot.lossyScale.z);
             _legsRig.position = new Vector3(headAnchorWorld.x, worldHipY, headAnchorWorld.z) + forwardWorldOffset;
         }
         else
         {
-            _legsRig.localPosition = _hipLocalOffset;
+            _legsRig.localPosition = effectiveHipOffset;
         }
+        _legsRig.localScale = new Vector3(1f, crouchLegScaleY, 1f);
 
         _legsRig.rotation = uprightYawRotation;
 

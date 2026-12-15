@@ -12,6 +12,10 @@ using UnityEngine.InputSystem;
 ///   (menonaktifkan collider ganda pada child Body dan menjadikannya ShadowsOnly agar tidak menghalangi pandangan bawah).
 /// - Pergerakan horizontal selalu sejajar bidang datar (tidak melambat/terangkat saat melihat ke bawah atau ke atas).
 /// - Deteksi pijakan tanah memakai kombinasi CharacterController + SphereCast kapsul bawah dilengkapi Coyote Time & Jump Buffer.
+/// - Mendukung fitur Jongkok (Crouch: tahan Ctrl atau toggle tombol C) lengkap dengan pengecekan langit-langit
+///   sebelum berdiri kembali, penyesuaian tinggi kapsul & kamera FPP yang mulus, serta langkah kaki senyap.
+/// - Mendukung mekanik Air Strafe bergaya Quake/Source Engine di udara (kombinasi belokan mouse + A/D melengkungkan
+///   lintasan lompatan di udara sambil menjaga & menambah momentum horizontal).
 /// - Mendukung fisika air & berenang saat masuk ke dalam trigger RiverWater: gravitasi berkurang, kecepatan gerak melambat,
 ///   serta berenang naik (tombol Lompat / Space) dan turun/menyelam (tombol Jongkok / Ctrl atau C).
 /// </summary>
@@ -21,12 +25,54 @@ public class PlayerMovement : MonoBehaviour
     private CharacterController controller;
     private PlayerStats playerStats;
     private Camera _kameraUtama;
+    private ProceduralFPPViewmodel _viewmodel;
+    private Transform _bodyTransform;
+
+    private const int VersiTuningLompatTerbaru = 3;
 
     [Header("Kecepatan & Lompatan (Darat)")]
     public float speed = 12f;
     public float sprintMultiplier = 1.55f;
-    public float gravity = -9.81f * 2f;
-    public float jumpHeight = 3f;
+    public float gravity = -34f;
+    public float jumpHeight = 2.25f;
+
+    [Header("Pembatas Jarak Lompat Realistis")]
+    [Tooltip("Rasio kecepatan horizontal saat tolakan melompat dibanding kecepatan lari darat agar jarak lompat realistis dan tidak melayang jauh.")]
+    [Range(0.30f, 0.90f)]
+    public float jumpTakeoffSpeedRatio = 0.56f;
+    [Tooltip("Batas kecepatan mendatar maksimum saat lepas landas melompat (mencegah lompatan super jauh menyeberangi sungai).")]
+    public float maxJumpTakeoffHorizontalSpeed = 9.0f;
+    [SerializeField, HideInInspector] private int _versiTuningLompat = 0;
+
+    [Header("Fitur Jongkok (Crouch)")]
+    [Tooltip("Rasio tinggi kapsul saat jongkok dibanding tinggi berdiri normal (0.54 = ~54% tinggi berdiri).")]
+    [Range(0.40f, 0.80f)]
+    public float crouchHeightRatio = 0.54f;
+    [Tooltip("Pengali kecepatan jalan saat sedang jongkok.")]
+    [Range(0.25f, 0.85f)]
+    public float crouchSpeedMultiplier = 0.52f;
+    [Tooltip("Kecepatan transisi halus perubahan tinggi kapsul & kamera saat mulai/berhenti jongkok.")]
+    public float crouchTransitionSpeed = 14f;
+    [Tooltip("Jika aktif, menekan tombol [C] di darat akan men-toggle jongkok, sedangkan menahan [Ctrl] jongkok selama ditahan.")]
+    public bool allowToggleCrouchWithC = true;
+
+    [Header("Air Strafe & Momentum Udara")]
+    [Tooltip("Aktifkan mekanik Air Strafe bergaya Quake/Source saat karakter melayang di udara.")]
+    public bool enableAirStrafe = true;
+    [Tooltip("Batas proyeksi wish-speed saat air strafe untuk membelokkan arah lompatan di udara dengan mulus.")]
+    public float airStrafeWishSpeedCap = 2.0f;
+    [Tooltip("Percepatan belokan samping saat melakukan air strafe di udara.")]
+    public float airStrafeAcceleration = 9.0f;
+    [Tooltip("Kontrol udara dasar saat melompat dari posisi diam/pelan agar lompatan biasa tetap responsif.")]
+    public float baseAirControlAcceleration = 22f;
+    [Tooltip("Batas kecepatan horizontal maksimum di udara (termasuk saat air strafe) agar jarak lompat tetap realistis.")]
+    public float maxAirStrafeSpeed = 9.8f;
+    [Tooltip("Hambatan udara tipis saat melayang di udara.")]
+    public float airCoastDrag = 0.45f;
+    [Tooltip("Percepatan langkah saat mulai bergerak di permukaan tanah.")]
+    public float groundAcceleration = 95f;
+    [Tooltip("Gaya gesek pengereman saat melepas tombol gerak atau mendarat di tanah.")]
+    public float groundFriction = 82f;
 
     [Header("Fisika Air & Berenang (RiverWater Trigger)")]
     [Tooltip("Pengali kecepatan gerak mendatar saat berada di dalam air (0.5 = setengah kecepatan darat).")]
@@ -47,7 +93,7 @@ public class PlayerMovement : MonoBehaviour
     [Tooltip("Percepatan transisi gerak mendatar di dalam fluida air.")]
     public float waterHorizontalAcceleration = 26f;
     [Tooltip("Tinggi lompatan keluar permukaan air saat berada di tepian atau melompat dari permukaan sungai.")]
-    public float waterExitJumpHeight = 1.6f;
+    public float waterExitJumpHeight = 1.85f;
 
     [Header("Efek Visual Bawah Air")]
     [SerializeField] private bool enableUnderwaterFog = true;
@@ -64,9 +110,24 @@ public class PlayerMovement : MonoBehaviour
     [SerializeField] private float jumpBufferDetik = 0.15f;
 
     private Vector3 velocity;
+    private Vector3 _kecepatanDatarDarat;
     private bool isGrounded;
     private bool isMoving;
     private bool isSprinting;
+    private bool _isCrouching;
+    private bool _toggleJongkokAktif;
+    private bool _ctrlDitahanSebelumnya;
+    private float _crouchBlend;
+
+    // Cadangan metrik kapsul & kamera saat berdiri tegak normal
+    private bool _metrikBerdiriTersimpan;
+    private float _tinggiBerdiriAsli = 2f;
+    private Vector3 _pusatBerdiriAsli = Vector3.zero;
+    private float _stepOffsetAsli = 0.5f;
+    private float _titikKakiLokalY = -1f;
+    private Vector3 _posisiKameraBerdiriLokal = new Vector3(0f, 1.6f, 0f);
+    private float _tinggiMataDariKakiBerdiri = 1.6f;
+    private float _tinggiKapsulSaatIni = 2f;
 
     // Status berada di dalam trigger RiverWater / air
     private readonly HashSet<Collider> _colliderAirTersentuh = new HashSet<Collider>();
@@ -104,14 +165,51 @@ public class PlayerMovement : MonoBehaviour
     public bool IsGrounded => isGrounded;
     public bool IsMoving => isMoving;
     public bool IsSprinting => isSprinting;
+    public bool IsCrouching => _isCrouching;
+    public float CrouchBlend => _crouchBlend;
+    public float CurrentPlanarSpeed => _isInWater ? _kecepatanDatarAir.magnitude : _kecepatanDatarDarat.magnitude;
     public bool IsInWater => _isInWater;
     public bool IsSwimming => _isInWater && !isGrounded;
     public bool IsHeadUnderwater => _mataDiBawahAir;
 
+    private void OnValidate()
+    {
+        TerapkanMigrasiTuningLompatJikaPerlu();
+    }
+
+    private void TerapkanMigrasiTuningLompatJikaPerlu()
+    {
+        if (_versiTuningLompat >= VersiTuningLompatTerbaru)
+            return;
+
+        if (_versiTuningLompat < 2)
+        {
+            if (gravity > -28f) gravity = -34f;
+
+            jumpTakeoffSpeedRatio = 0.56f;
+            maxJumpTakeoffHorizontalSpeed = 9.0f;
+            airStrafeWishSpeedCap = 2.0f;
+            airStrafeAcceleration = 9.0f;
+            baseAirControlAcceleration = 22f;
+            maxAirStrafeSpeed = 9.8f;
+            airCoastDrag = 0.45f;
+        }
+
+        // Tingkatkan tinggi lompatan darat & keluar air dari versi sebelumnya (1.05 -> 2.25, 1.10 -> 1.85)
+        jumpHeight = 2.25f;
+        waterExitJumpHeight = 1.85f;
+
+        _versiTuningLompat = VersiTuningLompatTerbaru;
+    }
+
     private void Awake()
     {
+        TerapkanMigrasiTuningLompatJikaPerlu();
         controller = GetComponent<CharacterController>();
         _kameraUtama = GetComponentInChildren<Camera>();
+        _viewmodel = GetComponent<ProceduralFPPViewmodel>();
+        if (_viewmodel == null) _viewmodel = GetComponentInChildren<ProceduralFPPViewmodel>();
+        SimpanMetrikBerdiriJikaBelum();
         RombakDanRapikanStrukturKarakter();
     }
 
@@ -119,6 +217,13 @@ public class PlayerMovement : MonoBehaviour
     {
         if (controller == null) controller = GetComponent<CharacterController>();
         if (_kameraUtama == null) _kameraUtama = GetComponentInChildren<Camera>();
+        if (_viewmodel == null)
+        {
+            _viewmodel = GetComponent<ProceduralFPPViewmodel>();
+            if (_viewmodel == null) _viewmodel = GetComponentInChildren<ProceduralFPPViewmodel>();
+        }
+
+        SimpanMetrikBerdiriJikaBelum();
 
         playerStats = GetComponent<PlayerStats>();
         if (playerStats == null)
@@ -220,11 +325,63 @@ public class PlayerMovement : MonoBehaviour
     /// Merapikan hierarki karakter warisan (tabung Body yang tergeser di bawah & collider ganda,
     /// rotasi badan yang miring, serta posisi GroundCheck yang terlalu jauh di bawah kapsul).
     /// </summary>
+    private void SimpanMetrikBerdiriJikaBelum()
+    {
+        if (_metrikBerdiriTersimpan || controller == null) return;
+
+        _tinggiBerdiriAsli = Mathf.Max(1.2f, controller.height);
+        _pusatBerdiriAsli = controller.center;
+        _stepOffsetAsli = Mathf.Max(0.1f, controller.stepOffset);
+        _titikKakiLokalY = _pusatBerdiriAsli.y - (_tinggiBerdiriAsli * 0.5f);
+        _tinggiKapsulSaatIni = _tinggiBerdiriAsli;
+
+        if (_kameraUtama == null) _kameraUtama = GetComponentInChildren<Camera>();
+        if (_kameraUtama != null)
+        {
+            _posisiKameraBerdiriLokal = _kameraUtama.transform.localPosition;
+        }
+        else
+        {
+            _posisiKameraBerdiriLokal = new Vector3(_pusatBerdiriAsli.x, _pusatBerdiriAsli.y + (_tinggiBerdiriAsli * 0.44f), _pusatBerdiriAsli.z);
+        }
+
+        _tinggiMataDariKakiBerdiri = Mathf.Max(0.5f, _posisiKameraBerdiriLokal.y - _titikKakiLokalY);
+        _metrikBerdiriTersimpan = true;
+    }
+
     [ContextMenu("Rapikan Struktur Karakter Player")]
     public void RombakDanRapikanStrukturKarakter()
     {
+        TerapkanMigrasiTuningLompatJikaPerlu();
         if (controller == null) controller = GetComponent<CharacterController>();
         if (controller == null) return;
+
+        SimpanMetrikBerdiriJikaBelum();
+
+        // Pulihkan ukuran berdiri penuh & reset status jongkok/momentum saat inisialisasi sesi
+        if (_metrikBerdiriTersimpan)
+        {
+            controller.height = _tinggiBerdiriAsli;
+            controller.center = _pusatBerdiriAsli;
+            controller.stepOffset = Mathf.Min(_stepOffsetAsli, _tinggiBerdiriAsli * 0.45f);
+            _tinggiKapsulSaatIni = _tinggiBerdiriAsli;
+            _isCrouching = false;
+            _toggleJongkokAktif = false;
+            _ctrlDitahanSebelumnya = false;
+            _crouchBlend = 0f;
+            _kecepatanDatarDarat = Vector3.zero;
+
+            if (_kameraUtama == null) _kameraUtama = GetComponentInChildren<Camera>();
+            if (_kameraUtama != null)
+            {
+                _kameraUtama.transform.localPosition = _posisiKameraBerdiriLokal;
+            }
+            if (_viewmodel == null) _viewmodel = GetComponent<ProceduralFPPViewmodel>();
+            if (_viewmodel != null)
+            {
+                _viewmodel.SetCrouchCameraState(_posisiKameraBerdiriLokal.y, 0f);
+            }
+        }
 
         // 1. Pastikan root Player selalu berdiri tegak (0 pitch, 0 roll)
         Vector3 euler = transform.eulerAngles;
@@ -236,15 +393,15 @@ public class PlayerMovement : MonoBehaviour
         float titikKakiLokalY = pusatKapsul.y - (tinggiKapsul * 0.5f);
 
         // 2. Rapikan objek tabung "Body" agar menyatu tepat dengan CharacterController & tidak punya collider ganda
-        Transform bodyTransform = transform.Find("Body");
-        if (bodyTransform != null)
+        _bodyTransform = transform.Find("Body");
+        if (_bodyTransform != null)
         {
-            bodyTransform.localPosition = pusatKapsul;
-            bodyTransform.localRotation = Quaternion.identity;
-            bodyTransform.localScale = new Vector3(radiusKapsul * 2f, tinggiKapsul * 0.5f, radiusKapsul * 2f);
+            _bodyTransform.localPosition = pusatKapsul;
+            _bodyTransform.localRotation = Quaternion.identity;
+            _bodyTransform.localScale = new Vector3(radiusKapsul * 2f, tinggiKapsul * 0.5f, radiusKapsul * 2f);
 
             // Matikan collider pada child Body agar tidak berbenturan dengan CharacterController saat bergerak/menunduk
-            Collider[] bodyColliders = bodyTransform.GetComponentsInChildren<Collider>(true);
+            Collider[] bodyColliders = _bodyTransform.GetComponentsInChildren<Collider>(true);
             for (int i = 0; i < bodyColliders.Length; i++)
             {
                 bodyColliders[i].enabled = false;
@@ -253,7 +410,7 @@ public class PlayerMovement : MonoBehaviour
             // Jadikan ShadowsOnly di saat bermain agar tabung tidak menghalangi kamera saat menunduk penuh, namun tetap punya bayangan
             if (Application.isPlaying)
             {
-                MeshRenderer[] bodyRenderers = bodyTransform.GetComponentsInChildren<MeshRenderer>(true);
+                MeshRenderer[] bodyRenderers = _bodyTransform.GetComponentsInChildren<MeshRenderer>(true);
                 for (int i = 0; i < bodyRenderers.Length; i++)
                 {
                     bodyRenderers[i].shadowCastingMode = ShadowCastingMode.ShadowsOnly;
@@ -371,7 +528,10 @@ public class PlayerMovement : MonoBehaviour
                 velocity.y *= 0.32f;
             }
 
-            _kecepatanDatarAir = arahGerak * (speed * Mathf.Clamp(waterSpeedMultiplier, 0.15f, 0.95f));
+            float batasMasukAir = speed * Mathf.Clamp(waterSpeedMultiplier, 0.15f, 0.95f) * 1.35f;
+            _kecepatanDatarAir = _kecepatanDatarDarat.sqrMagnitude > 0.1f
+                ? Vector3.ClampMagnitude(_kecepatanDatarDarat * 0.58f, batasMasukAir)
+                : arahGerak * (speed * Mathf.Clamp(waterSpeedMultiplier, 0.15f, 0.95f));
             _durasiDiUdara = 0f;
             _puncakKecepatanJatuh = 0f;
             _waktuTerakhirTekanLompat = -999f;
@@ -382,6 +542,7 @@ public class PlayerMovement : MonoBehaviour
             {
                 GameAudioManager.Instance.MainkanFootstep(JenisPermukaanPijakan.Air, false);
             }
+            _kecepatanDatarDarat = _kecepatanDatarAir;
             _durasiDiUdara = 0f;
             _puncakKecepatanJatuh = 0f;
         }
@@ -390,13 +551,17 @@ public class PlayerMovement : MonoBehaviour
         // 3. Cek apakah kaki menapak permukaan padat (dasar sungai atau tanah daratan)
         isGrounded = (_jedaSetelahLompat <= 0f) && CekMenapakTanah();
 
+        // 4. Evaluasi status Jongkok & sesuaikan tinggi kapsul serta kamera secara mulus
+        bool inginSprintMentah = BacaInputSprint() && arahGerak.sqrMagnitude > 0.01f;
+        PerbaruiStatusDanKapsulJongkok(dt, inginSprintMentah);
+
         if (_isInWater)
         {
             JalankanFisikaDiDalamAir(dt, arahGerak, kakiDuniaY);
         }
         else
         {
-            JalankanFisikaDiDarat(dt, arahGerak);
+            JalankanFisikaDiDarat(dt, arahGerak, inputGerak);
         }
 
         PerbaruiEfekBawahAir(dt);
@@ -563,7 +728,156 @@ public class PlayerMovement : MonoBehaviour
         }
     }
 
-    private void JalankanFisikaDiDarat(float dt, Vector3 arahGerak)
+    private void PerbaruiStatusDanKapsulJongkok(float dt, bool inginSprintDarat)
+    {
+        SimpanMetrikBerdiriJikaBelum();
+
+        if (_isInWater)
+        {
+            _toggleJongkokAktif = false;
+            _ctrlDitahanSebelumnya = false;
+            _isCrouching = false;
+        }
+        else
+        {
+            bool tahanCtrl = BacaInputTahanCtrl();
+            if (allowToggleCrouchWithC)
+            {
+                if (BacaInputTekanToggleC())
+                {
+                    _toggleJongkokAktif = !_toggleJongkokAktif;
+                }
+                // Melepas tombol Ctrl juga menonaktifkan toggle jongkok agar terasa responsif
+                if (_ctrlDitahanSebelumnya && !tahanCtrl)
+                {
+                    _toggleJongkokAktif = false;
+                }
+                // Menekan Sprint saat di tanah otomatis membangunkan karakter dari toggle jongkok
+                if (_toggleJongkokAktif && !tahanCtrl && inginSprintDarat && isGrounded)
+                {
+                    _toggleJongkokAktif = false;
+                }
+            }
+            else
+            {
+                tahanCtrl = tahanCtrl || BacaInputJongkok();
+                _toggleJongkokAktif = false;
+            }
+
+            _ctrlDitahanSebelumnya = tahanCtrl;
+            bool inginJongkok = tahanCtrl || _toggleJongkokAktif;
+
+            // Cegah pemain berdiri bila masih ada langit-langit / rintangan rendah tepat di atas kepala
+            bool terhalangAtas = !inginJongkok &&
+                                 (_tinggiKapsulSaatIni < _tinggiBerdiriAsli - 0.03f) &&
+                                 AdaPenghalangAtasUntukBerdiri();
+
+            _isCrouching = inginJongkok || terhalangAtas;
+        }
+
+        float batasBawahKapsul = Mathf.Max(0.8f, controller.radius * 2f + 0.12f);
+        float tinggiJongkokTarget = Mathf.Max(batasBawahKapsul, _tinggiBerdiriAsli * Mathf.Clamp(crouchHeightRatio, 0.40f, 0.80f));
+        if (tinggiJongkokTarget >= _tinggiBerdiriAsli - 0.05f)
+        {
+            tinggiJongkokTarget = Mathf.Max(controller.radius * 2f + 0.04f, _tinggiBerdiriAsli * 0.65f);
+        }
+
+        float targetTinggi = _isCrouching ? tinggiJongkokTarget : _tinggiBerdiriAsli;
+        float lajuTransisi = 1f - Mathf.Exp(-Mathf.Max(4f, crouchTransitionSpeed) * dt);
+        _tinggiKapsulSaatIni = Mathf.Lerp(_tinggiKapsulSaatIni, targetTinggi, lajuTransisi);
+        if (Mathf.Abs(_tinggiKapsulSaatIni - targetTinggi) < 0.003f)
+        {
+            _tinggiKapsulSaatIni = targetTinggi;
+        }
+
+        _crouchBlend = (_tinggiBerdiriAsli - tinggiJongkokTarget) > 0.01f
+            ? Mathf.Clamp01((_tinggiBerdiriAsli - _tinggiKapsulSaatIni) / (_tinggiBerdiriAsli - tinggiJongkokTarget))
+            : 0f;
+
+        // Jaga titik telapak kaki (_titikKakiLokalY) tetap menempel pada elevasi yang sama agar karakter tidak melayang/ambles
+        Vector3 pusatBaru = new Vector3(
+            _pusatBerdiriAsli.x,
+            _titikKakiLokalY + (_tinggiKapsulSaatIni * 0.5f),
+            _pusatBerdiriAsli.z
+        );
+
+        controller.height = _tinggiKapsulSaatIni;
+        controller.center = pusatBaru;
+        controller.stepOffset = Mathf.Min(
+            Mathf.Lerp(_stepOffsetAsli, _stepOffsetAsli * 0.52f, _crouchBlend),
+            _tinggiKapsulSaatIni * 0.42f
+        );
+
+        if (_bodyTransform == null) _bodyTransform = transform.Find("Body");
+        if (_bodyTransform != null)
+        {
+            float r = Mathf.Max(0.2f, controller.radius);
+            _bodyTransform.localPosition = pusatBaru;
+            _bodyTransform.localScale = new Vector3(r * 2f, _tinggiKapsulSaatIni * 0.5f, r * 2f);
+        }
+
+        if (groundCheck != null)
+        {
+            groundCheck.localPosition = new Vector3(_pusatBerdiriAsli.x, _titikKakiLokalY + 0.05f, _pusatBerdiriAsli.z);
+        }
+
+        // Turunkan tinggi mata kamera FPP selaras rasio tinggi kapsul
+        float rasioTinggi = _tinggiKapsulSaatIni / Mathf.Max(0.5f, _tinggiBerdiriAsli);
+        float targetKameraY = _titikKakiLokalY + (_tinggiMataDariKakiBerdiri * rasioTinggi);
+
+        if (_viewmodel == null)
+        {
+            _viewmodel = GetComponent<ProceduralFPPViewmodel>();
+            if (_viewmodel == null) _viewmodel = GetComponentInChildren<ProceduralFPPViewmodel>();
+        }
+
+        if (_viewmodel != null)
+        {
+            _viewmodel.SetCrouchCameraState(targetKameraY, _crouchBlend);
+        }
+        else if (_kameraUtama != null)
+        {
+            Vector3 lp = _kameraUtama.transform.localPosition;
+            _kameraUtama.transform.localPosition = new Vector3(lp.x, targetKameraY, lp.z);
+        }
+    }
+
+    private bool AdaPenghalangAtasUntukBerdiri()
+    {
+        float skalaY = Mathf.Abs(transform.lossyScale.y);
+        float skalaXZ = Mathf.Max(Mathf.Abs(transform.lossyScale.x), Mathf.Abs(transform.lossyScale.z));
+        float radiusUji = Mathf.Max(0.15f, controller.radius * skalaXZ * 0.88f);
+
+        float kakiDuniaY = transform.TransformPoint(new Vector3(_pusatBerdiriAsli.x, _titikKakiLokalY, _pusatBerdiriAsli.z)).y;
+        Vector3 sumbuXZDunia = transform.TransformPoint(new Vector3(_pusatBerdiriAsli.x, 0f, _pusatBerdiriAsli.z));
+
+        float asalY = kakiDuniaY + radiusUji + 0.10f;
+        float puncakBerdiriY = kakiDuniaY + (_tinggiBerdiriAsli * skalaY) - radiusUji;
+        float jarakCast = puncakBerdiriY - asalY;
+        if (jarakCast <= 0.02f) return false;
+
+        Vector3 asalSphere = new Vector3(sumbuXZDunia.x, asalY, sumbuXZDunia.z);
+        int jumlahHit = Physics.SphereCastNonAlloc(
+            asalSphere,
+            radiusUji,
+            Vector3.up,
+            _bufferHitTanah,
+            jarakCast,
+            ~0,
+            QueryTriggerInteraction.Ignore
+        );
+
+        for (int i = 0; i < jumlahHit; i++)
+        {
+            Collider col = _bufferHitTanah[i].collider;
+            if (col == null || col.transform.IsChildOf(transform)) continue;
+            return true;
+        }
+
+        return false;
+    }
+
+    private void JalankanFisikaDiDarat(float dt, Vector3 arahGerak, Vector2 inputGerak)
     {
         _menabrakTebingSamping = false;
 
@@ -603,26 +917,34 @@ public class PlayerMovement : MonoBehaviour
             _waktuTerakhirTekanLompat = Time.time;
         }
 
-        // Cek Sprint & konsumsi stamina pada PlayerStats
-        bool inginSprint = BacaInputSprint() && arahGerak.sqrMagnitude > 0.01f;
+        // Hitung kecepatan target darat (Jongkok vs Jalan Normal vs Sprint)
+        bool inginSprint = !_isCrouching && BacaInputSprint() && arahGerak.sqrMagnitude > 0.01f;
         isSprinting = false;
-        float kecepatanSaatIni = speed;
+        float kecepatanTargetDarat = speed;
 
-        if (inginSprint)
+        if (_isCrouching)
+        {
+            kecepatanTargetDarat = speed * Mathf.Clamp(crouchSpeedMultiplier, 0.25f, 0.85f);
+        }
+        else if (inginSprint)
         {
             if (playerStats == null) playerStats = GetComponent<PlayerStats>();
-            if (playerStats == null || playerStats.GunakanSprint(dt))
+            // Hanya kurangi stamina sprint saat menapak tanah; di udara momentum dijaga oleh mekanik Air Strafe
+            bool bolehSprint = !isGrounded
+                ? (playerStats == null || !playerStats.KeletihanSprint)
+                : (playerStats == null || playerStats.GunakanSprint(dt));
+
+            if (bolehSprint)
             {
-                kecepatanSaatIni = speed * Mathf.Max(1.05f, sprintMultiplier);
-                isSprinting = true;
+                kecepatanTargetDarat = speed * Mathf.Max(1.05f, sprintMultiplier);
+                isSprinting = isGrounded;
             }
         }
 
-        _kecepatanDatarAir = arahGerak * kecepatanSaatIni;
-
-        // Eksekusi Lompat bila berada di tanah (atau dalam Coyote Time) & tombol Jump baru ditekan
+        // Eksekusi Lompat SEBELUM gesekan tanah mengikis momentum (agar chain jump / bunny-hop + air strafe mulus)
         bool masihBisaCoyote = (Time.time - _waktuTerakhirMenapak) <= coyoteTimeDetik;
         bool adaPermintaanLompat = (Time.time - _waktuTerakhirTekanLompat) <= jumpBufferDetik;
+        bool baruMelompatFrameIni = false;
 
         if (adaPermintaanLompat && masihBisaCoyote)
         {
@@ -632,9 +954,32 @@ public class PlayerMovement : MonoBehaviour
                 GameAudioManager.Instance.MainkanLompat(pijakanLompat);
             }
 
-            float gravNegatif = gravity < -0.01f ? gravity : -19.62f;
+            float gravNegatif = gravity < -0.01f ? gravity : -34f;
             velocity.y = Mathf.Sqrt(Mathf.Max(0.2f, jumpHeight) * -2f * gravNegatif);
 
+            // Skala & batasi kecepatan horizontal saat tolakan lompat agar jarak lompat realistis (~3.3m jalan, ~4.4m sprint)
+            float rasioTolak = Mathf.Clamp(jumpTakeoffSpeedRatio, 0.30f, 0.90f);
+            float batasTolak = Mathf.Min(
+                kecepatanTargetDarat * rasioTolak,
+                Mathf.Max(3.5f, maxJumpTakeoffHorizontalSpeed)
+            );
+
+            if (arahGerak.sqrMagnitude > 0.01f)
+            {
+                Vector3 dirTolak = arahGerak.normalized;
+                float lajuSaatIni = Mathf.Min(_kecepatanDatarDarat.magnitude * rasioTolak, batasTolak);
+                float lajuTolak = Mathf.Max(lajuSaatIni, batasTolak * 0.92f);
+                _kecepatanDatarDarat = Vector3.ClampMagnitude(
+                    Vector3.Lerp(_kecepatanDatarDarat * rasioTolak, dirTolak * lajuTolak, 0.75f),
+                    batasTolak
+                );
+            }
+            else
+            {
+                _kecepatanDatarDarat = Vector3.ClampMagnitude(_kecepatanDatarDarat * rasioTolak, batasTolak);
+            }
+
+            baruMelompatFrameIni = true;
             isGrounded = false;
             _sebelumnyaMenapak = false;
             _waktuTerakhirMenapak = -999f;
@@ -643,11 +988,45 @@ public class PlayerMovement : MonoBehaviour
             _progresLangkah = 0f;
         }
 
+        // Perbarui kecepatan horizontal: Gesekan & Akselerasi Darat vs Air Strafe di Udara
+        if (isGrounded && !baruMelompatFrameIni)
+        {
+            Vector3 targetVelDarat = arahGerak * kecepatanTargetDarat;
+            float lajuAksel = arahGerak.sqrMagnitude > 0.01f
+                ? Mathf.Max(15f, groundAcceleration)
+                : Mathf.Max(15f, groundFriction);
+
+            if (_kecepatanDatarDarat.magnitude > kecepatanTargetDarat + 0.4f)
+            {
+                lajuAksel = Mathf.Max(15f, groundFriction * 1.15f);
+            }
+
+            _kecepatanDatarDarat = Vector3.MoveTowards(_kecepatanDatarDarat, targetVelDarat, lajuAksel * dt);
+        }
+        else
+        {
+            TerapkanFisikaAirStrafe(dt, arahGerak, inputGerak, kecepatanTargetDarat);
+        }
+
+        _kecepatanDatarAir = _kecepatanDatarDarat;
+
         // Terapkan gravitasi darat & gerakkan CharacterController dalam satu panggilan terpadu per frame
         velocity.y += gravity * dt;
 
-        Vector3 gerakTotal = (arahGerak * kecepatanSaatIni) + new Vector3(0f, velocity.y, 0f);
+        Vector3 posisiSebelumMove = transform.position;
+        Vector3 gerakTotal = _kecepatanDatarDarat + new Vector3(0f, velocity.y, 0f);
         CollisionFlags flags = controller.Move(gerakTotal * dt);
+
+        // Jika menabrak dinding/batang pohon menyamping, pangkas komponen momentum yang menumbuk penghalang
+        if ((flags & CollisionFlags.Sides) != 0)
+        {
+            Vector3 perpindahanDatarAktual = (transform.position - posisiSebelumMove) / dt;
+            perpindahanDatarAktual.y = 0f;
+            if (perpindahanDatarAktual.sqrMagnitude < _kecepatanDatarDarat.sqrMagnitude)
+            {
+                _kecepatanDatarDarat = Vector3.Lerp(_kecepatanDatarDarat, perpindahanDatarAktual, 0.85f);
+            }
+        }
 
         // Jika kepala membentur langit-langit rumah, hentikan dorongan naik
         if ((flags & CollisionFlags.Above) != 0 && velocity.y > 0f)
@@ -664,15 +1043,15 @@ public class PlayerMovement : MonoBehaviour
         Vector3 deltaPosisi = transform.position - lastPosition;
         deltaPosisi.y = 0f;
         float jarakDatar = deltaPosisi.magnitude;
-        isMoving = isGrounded && (jarakDatar / dt) > 0.65f;
+        isMoving = isGrounded && (jarakDatar / dt) > 0.55f;
 
-        // Pemicu suara langkah kaki (Footsteps) selaras kecepatan jalan & sprint serta jenis permukaan
+        // Pemicu suara langkah kaki (Footsteps) selaras kecepatan jalan, jongkok, & sprint serta jenis permukaan
         if (isMoving)
         {
             _waktuDiam = 0f;
             float kecepatanAktual = jarakDatar / dt;
-            float rasioGerak = Mathf.Clamp(kecepatanAktual / Mathf.Max(1f, speed), 0.45f, 2.0f);
-            float intervalDasar = isSprinting ? 0.44f : 0.46f;
+            float rasioGerak = Mathf.Clamp(kecepatanAktual / Mathf.Max(1f, speed), 0.35f, 2.0f);
+            float intervalDasar = _isCrouching ? 0.54f : (isSprinting ? 0.44f : 0.46f);
             _progresLangkah += (rasioGerak / intervalDasar) * dt;
 
             if (_progresLangkah >= 1f)
@@ -683,7 +1062,7 @@ public class PlayerMovement : MonoBehaviour
                 if (GameAudioManager.Instance != null)
                 {
                     JenisPermukaanPijakan permukaan = GameAudioManager.Instance.DeteksiPermukaanDiBawah(transform);
-                    GameAudioManager.Instance.MainkanFootstep(permukaan, isSprinting);
+                    GameAudioManager.Instance.MainkanFootstep(permukaan, isSprinting, _isCrouching);
                 }
             }
         }
@@ -695,6 +1074,100 @@ public class PlayerMovement : MonoBehaviour
                 // Siapkan langkah pertama agar responsif begitu pemain mulai melangkah kembali
                 _progresLangkah = 0.68f;
             }
+        }
+    }
+
+    /// <summary>
+    /// Mekanik Air Strafe bergaya Quake / Source Engine (SV_AirAccelerate) dipadukan dengan kontrol udara taktis:
+    /// - Menahan [A] sambil membelokkan mouse ke kiri (atau [D] sambil membelokkan mouse ke kanan) di udara
+    ///   memiliki nilai proyeksi dot-product rendah terhadap vektor kecepatan saat ini, sehingga menghasilkan
+    ///   gaya sentripetal yang melengkungkan arah lompatan dengan mulus sekaligus menambah momentum horizontal.
+    /// - Tetap responsif saat melompat dari posisi diam dan menjaga inersia lompatan saat tombol dilepas.
+    /// </summary>
+    private void TerapkanFisikaAirStrafe(float dt, Vector3 arahGerak, Vector2 inputGerak, float kecepatanDasarUdara)
+    {
+        float rasioTolak = Mathf.Clamp(jumpTakeoffSpeedRatio, 0.30f, 0.90f);
+        float batasDasarUdara = Mathf.Min(
+            kecepatanDasarUdara * rasioTolak,
+            Mathf.Max(3.5f, maxJumpTakeoffHorizontalSpeed)
+        );
+        float batasMaksUdara = Mathf.Max(batasDasarUdara, maxAirStrafeSpeed);
+
+        if (!enableAirStrafe)
+        {
+            _kecepatanDatarDarat = Vector3.MoveTowards(
+                _kecepatanDatarDarat,
+                arahGerak * batasDasarUdara,
+                Mathf.Max(8f, baseAirControlAcceleration) * dt
+            );
+            return;
+        }
+
+        if (arahGerak.sqrMagnitude > 0.001f)
+        {
+            Vector3 wishDir = arahGerak.normalized;
+
+            // 1. Inti Quake / Source Air Accelerate (membelokkan lintasan di udara saat A/D + belokan mouse)
+            float wishSpeedCap = Mathf.Max(0.8f, airStrafeWishSpeedCap);
+            float proyeksiSaatIni = Vector3.Dot(_kecepatanDatarDarat, wishDir);
+            float ruangTambah = wishSpeedCap - proyeksiSaatIni;
+
+            if (ruangTambah > 0f)
+            {
+                float acuanStrafe = Mathf.Max(4f, maxJumpTakeoffHorizontalSpeed);
+                float doronganStrafe = Mathf.Max(1f, airStrafeAcceleration) * acuanStrafe * dt;
+                if (doronganStrafe > ruangTambah)
+                {
+                    doronganStrafe = ruangTambah;
+                }
+                _kecepatanDatarDarat += wishDir * doronganStrafe;
+            }
+
+            // 2. Kontrol udara kecepatan rendah agar melompat dari posisi diam tetap mencapai jarak lompat wajar
+            float ambangDasar = Mathf.Max(2f, batasDasarUdara * 0.94f);
+            if (_kecepatanDatarDarat.magnitude < ambangDasar)
+            {
+                float projBaru = Vector3.Dot(_kecepatanDatarDarat, wishDir);
+                if (projBaru < ambangDasar)
+                {
+                    float tambahDasar = Mathf.Min(ambangDasar - projBaru, Mathf.Max(8f, baseAirControlAcceleration) * dt);
+                    _kecepatanDatarDarat += wishDir * tambahDasar;
+                }
+            }
+
+            // 3. Kemudi udara maju halus bila hanya menahan W sambil membelokkan kamera
+            bool murniMaju = Mathf.Abs(inputGerak.x) < 0.05f && inputGerak.y > 0.5f;
+            float lajuSekarang = _kecepatanDatarDarat.magnitude;
+            if (murniMaju && lajuSekarang > wishSpeedCap)
+            {
+                Vector3 arahSekarang = _kecepatanDatarDarat / lajuSekarang;
+                if (Vector3.Dot(arahSekarang, wishDir) > 0f)
+                {
+                    Vector3 arahBelok = Vector3.RotateTowards(arahSekarang, wishDir, 2.2f * dt, 0f);
+                    _kecepatanDatarDarat = arahBelok * lajuSekarang;
+                }
+            }
+
+            // 4. Batasi kecepatan horizontal udara maksimum secara ketat agar jarak lompat tetap realistis
+            if (_kecepatanDatarDarat.sqrMagnitude > batasMaksUdara * batasMaksUdara)
+            {
+                _kecepatanDatarDarat = _kecepatanDatarDarat.normalized * batasMaksUdara;
+            }
+        }
+        else if (airCoastDrag > 0.001f)
+        {
+            float redaman = airCoastDrag * Mathf.Max(2f, _kecepatanDatarDarat.magnitude) * dt;
+            _kecepatanDatarDarat = Vector3.MoveTowards(_kecepatanDatarDarat, Vector3.zero, redaman);
+        }
+
+        // Pengaman tambahan bila terjatuh dari tebing dalam keadaan berlari kencang
+        if (_kecepatanDatarDarat.magnitude > batasMaksUdara)
+        {
+            _kecepatanDatarDarat = Vector3.MoveTowards(
+                _kecepatanDatarDarat,
+                _kecepatanDatarDarat.normalized * batasMaksUdara,
+                28f * dt
+            );
         }
     }
 
@@ -965,5 +1438,29 @@ public class PlayerMovement : MonoBehaviour
         }
 #endif
         return jongkok;
+    }
+
+    private static bool BacaInputTahanCtrl()
+    {
+        bool tahan = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+#if ENABLE_INPUT_SYSTEM
+        if (!tahan && Keyboard.current != null)
+        {
+            tahan = Keyboard.current.leftCtrlKey.isPressed || Keyboard.current.rightCtrlKey.isPressed;
+        }
+#endif
+        return tahan;
+    }
+
+    private static bool BacaInputTekanToggleC()
+    {
+        bool tekan = Input.GetKeyDown(KeyCode.C);
+#if ENABLE_INPUT_SYSTEM
+        if (!tekan && Keyboard.current != null)
+        {
+            tekan = Keyboard.current.cKey.wasPressedThisFrame;
+        }
+#endif
+        return tekan;
     }
 }

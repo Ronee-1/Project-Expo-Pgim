@@ -8,5 +8,6 @@ public enum JenisAlat
     APAR,
     EmberAir,
     Cangkul,
-    Jaring
+    Jaring,
+    Peta
 }

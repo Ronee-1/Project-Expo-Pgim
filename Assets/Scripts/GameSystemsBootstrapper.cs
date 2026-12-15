@@ -98,7 +98,7 @@ public static class GameSystemsBootstrapper
             stats.ResetSemuaStats();
         }
 
-        // 2. Pastikan TerrainFirebreakSystem & PlayerHotbar aktif (menyimpan originalHeights Terrain & membekali APAR, Cangkul, Jaring)
+        // 2. Pastikan TerrainFirebreakSystem & PlayerHotbar aktif (mulai dengan Tangan Kosong untuk mode Collectible)
         TerrainFirebreakSystem firebreakSys = TerrainFirebreakSystem.PastikanTersedia(playerObj);
         if (firebreakSys != null)
         {
@@ -110,29 +110,16 @@ public static class GameSystemsBootstrapper
         {
             hotbar = playerObj.AddComponent<PlayerHotbar>();
         }
-        hotbar.SiapkanToolsUtamaPemain();
+        hotbar.ResetHotbarKosongAwal();
 
-        // 3. Jadikan objek Extinguisher & Ember Air tambahan di dunia tetap bisa diambil ke Slot 4
-        PasangPickupPadaExtinguisherDiScene();
-        PastikanAdaPickupEmberAirDiDekatPemain(playerObj.transform);
+        // 3. Pastikan bangunan, menara air, & pepohonan memiliki collider fisik sebelum spawn api maupun collectibles
+        WorldCollectibleSpawner.PastikanColliderFisikObjekMap();
+        Physics.SyncTransforms();
 
-        // Reset counter jumlah api yang dipadamkan & pulihkan titik PeatFire statis di map tiap awal sesi / load game
+        // 4. Pastikan Spawner Pohon Terbakar mengacak ulang pohon baru terlebih dahulu agar posisi Collectible bebas dari titik api
         FlammableTree.ResetCounterApiDipadamkan();
         PeatFire.ResetSemuaApiGambutDiScene();
 
-        // 4. Pastikan HUD aktif & tersinkronisasi
-        PlayerHUD hud = UnityEngine.Object.FindAnyObjectByType<PlayerHUD>();
-        if (hud == null)
-        {
-            GameObject hudObj = new GameObject("GameHUD_Canvas");
-            hud = hudObj.AddComponent<PlayerHUD>();
-        }
-        else
-        {
-            hud.SegarkanReferensiPemain();
-        }
-
-        // 5. Pastikan Spawner Pohon Terbakar selalu mengacak ulang pohon baru setiap kali load game
         RandomFlammableTreeSpawner spawner = UnityEngine.Object.FindAnyObjectByType<RandomFlammableTreeSpawner>();
         if (spawner == null)
         {
@@ -149,82 +136,40 @@ public static class GameSystemsBootstrapper
             spawner.SpawnPohonTerbakarRandom();
         }
 
+        // 4. Sebar seluruh peralatan Hotbar (APAR, Cangkul, Jaring, Peta, Ember Air) sebagai Collectibles di tiap Interest Point map
+        WorldCollectibleSpawner.SpawnSemuaCollectibleDiMap();
+
+        // Pastikan siklus waktu aktif & selalu dimulai dari waktu Subuh pada awal sesi permainan
+        DayNightCycleSystem siklusWaktu = DayNightCycleSystem.PastikanTersedia();
+        if (siklusWaktu != null)
+        {
+            siklusWaktu.ResetSiklusKeSubuh();
+        }
+
+        // Pastikan sistem Peta Wilayah siap & merender bentuk map terkini
+        WorldMapSystem mapSys = WorldMapSystem.PastikanTersedia();
+        if (mapSys != null)
+        {
+            mapSys.ResetSesiPeta();
+        }
+
+        // 5. Pastikan HUD aktif & tersinkronisasi
+        PlayerHUD hud = UnityEngine.Object.FindAnyObjectByType<PlayerHUD>();
+        if (hud == null)
+        {
+            GameObject hudObj = new GameObject("GameHUD_Canvas");
+            hud = hudObj.AddComponent<PlayerHUD>();
+        }
+        else
+        {
+            hud.SegarkanReferensiPemain();
+        }
+
         // 6. Pastikan Start Game Menu, Pause Menu, & Settings UI siap dan tersinkronisasi
         GameMenuController menu = GameMenuController.PastikanTersedia();
         if (menu != null)
         {
             menu.SegarkanModeAwalSesi();
         }
-    }
-
-    private static void PasangPickupPadaExtinguisherDiScene()
-    {
-        MeshRenderer[] semuaRenderer = UnityEngine.Object.FindObjectsByType<MeshRenderer>();
-        for (int i = 0; i < semuaRenderer.Length; i++)
-        {
-            GameObject go = semuaRenderer[i].gameObject;
-            if (go.name.IndexOf("Extinguisher", StringComparison.OrdinalIgnoreCase) < 0)
-                continue;
-
-            GameObject rootItem = go.transform.parent != null &&
-                                  go.transform.parent.name.IndexOf("Extinguisher", StringComparison.OrdinalIgnoreCase) >= 0
-                ? go.transform.parent.gameObject
-                : go;
-
-            if (rootItem.GetComponent<PickupableItem>() == null)
-            {
-                PickupableItem pickup = rootItem.AddComponent<PickupableItem>();
-                pickup.namaItem = "APAR Cadangan";
-                pickup.jenisItem = JenisItemTangan.AparPemadam;
-                pickup.warnaIkon = new Color(0.94f, 0.25f, 0.22f, 1f);
-                pickup.gunakanMuatan = true;
-                pickup.muatanAwal = 100f;
-                pickup.muatanMaks = 100f;
-                pickup.PastikanAdaCollider();
-            }
-        }
-    }
-
-    private static void PastikanAdaPickupEmberAirDiDekatPemain(Transform playerTransform)
-    {
-        if (playerTransform == null) return;
-
-        // Cek apakah sudah ada PickupableItem bertipe EmberAir di dunia (yang tidak sedang dipegang)
-        PickupableItem[] semuaPickup = UnityEngine.Object.FindObjectsByType<PickupableItem>();
-        for (int i = 0; i < semuaPickup.Length; i++)
-        {
-            if (semuaPickup[i] != null && semuaPickup[i].jenisItem == JenisItemTangan.EmberAir)
-            {
-                return;
-            }
-        }
-
-        Vector3 arahDepanKanan = (playerTransform.forward * 2.6f + playerTransform.right * 1.2f);
-        Vector3 titikUji = playerTransform.position + arahDepanKanan + Vector3.up * 3.0f;
-        Vector3 posisiTanah = playerTransform.position + arahDepanKanan;
-
-        if (Physics.Raycast(titikUji, Vector3.down, out RaycastHit hit, 12f, ~0, QueryTriggerInteraction.Ignore))
-        {
-            posisiTanah = hit.point + Vector3.up * 0.22f;
-        }
-
-        GameObject emberObj = ProceduralHandToolsBuilder.BuatModelEmberAir(null);
-        emberObj.name = "Pickup_EmberAir_Posko";
-        emberObj.transform.position = posisiTanah;
-        emberObj.transform.rotation = Quaternion.Euler(0f, playerTransform.eulerAngles.y, 0f);
-        emberObj.transform.localScale = Vector3.one * 1.45f;
-
-        PickupableItem pickup = emberObj.AddComponent<PickupableItem>();
-        pickup.namaItem = "Ember Air";
-        pickup.jenisItem = JenisItemTangan.EmberAir;
-        pickup.warnaIkon = new Color(0.28f, 0.78f, 0.98f, 1f);
-        pickup.gunakanMuatan = true;
-        pickup.muatanAwal = 100f;
-        pickup.muatanMaks = 100f;
-        pickup.posisiGenggamLokal = new Vector3(0.04f, -0.15f, 0.14f);
-        pickup.rotasiGenggamEuler = new Vector3(6f, -10f, 0f);
-        pickup.ukuranMaksDiTangan = 0.42f;
-        pickup.SimpanSkalaAsliJikaBelum();
-        pickup.PastikanAdaCollider();
     }
 }

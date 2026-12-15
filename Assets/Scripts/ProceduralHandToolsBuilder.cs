@@ -23,6 +23,8 @@ public static class ProceduralHandToolsBuilder
                 return BuatModelJaring(parent);
             case JenisItemTangan.EmberAir:
                 return BuatModelEmberAir(parent);
+            case JenisItemTangan.Peta:
+                return BuatModelPeta(parent);
             default:
                 return null;
         }
@@ -275,26 +277,24 @@ public static class ProceduralHandToolsBuilder
         root.transform.localRotation = Quaternion.Euler(6f, -10f, 0f);
         root.transform.localScale = Vector3.one;
 
-        FlatMeshBuilder b = new FlatMeshBuilder(3);
+        FlatMeshBuilder b = new FlatMeshBuilder(2);
         const int SUB_EMBER = 0;
         const int SUB_GAGANG_LOGAM = 1;
-        const int SUB_AIR = 2;
 
         const int seg = 12;
         Vector3[] rAlasLuar = BuatCincin(new Vector3(0f, -0.14f, 0f), 0.085f, seg);
         Vector3[] rAtasLuar = BuatCincin(new Vector3(0f, 0.08f, 0f), 0.118f, seg);
         Vector3[] rBibirLuar = BuatCincin(new Vector3(0f, 0.098f, 0f), 0.124f, seg);
         Vector3[] rBibirDalam = BuatCincin(new Vector3(0f, 0.098f, 0f), 0.110f, seg);
-        Vector3[] rPermukaanAir = BuatCincin(new Vector3(0f, 0.055f, 0f), 0.104f, seg);
+        Vector3[] rDasarDalam = BuatCincin(new Vector3(0f, -0.132f, 0f), 0.078f, seg);
 
         b.TambahTutup(rAlasLuar, Vector3.down, SUB_EMBER);
         b.TambahSabuk(rAlasLuar, rAtasLuar, SUB_EMBER);
         b.TambahSabuk(rAtasLuar, rBibirLuar, SUB_EMBER);
         b.TambahSabuk(rBibirLuar, rBibirDalam, SUB_EMBER);
-        // Dinding bagian dalam atas hingga permukaan air
-        b.TambahSabuk(rPermukaanAir, rBibirDalam, SUB_EMBER);
-        // Permukaan air biru jernih di dalam ember
-        b.TambahTutup(rPermukaanAir, Vector3.up, SUB_AIR);
+        // Dinding & dasar bagian dalam penuh agar saat air kosong (0%) bagian dalam ember tetap utuh terlihat kosong
+        b.TambahSabuk(rDasarDalam, rBibirDalam, SUB_EMBER);
+        b.TambahTutup(rDasarDalam, Vector3.up, SUB_EMBER);
 
         // Gagang kawat besi melengkung di atas bibir ember
         const int segGagang = 8;
@@ -313,12 +313,243 @@ public static class ProceduralHandToolsBuilder
             new Material[]
             {
                 BuatMat("Mat_BadanEmber", new Color(0.18f, 0.46f, 0.78f, 1f), 0.32f),
-                BuatMat("Mat_GagangEmber", new Color(0.76f, 0.79f, 0.84f, 1f), 0.55f),
-                BuatMat("Mat_IsiAirEmber", new Color(0.24f, 0.74f, 0.96f, 1f), 0.78f)
+                BuatMat("Mat_GagangEmber", new Color(0.76f, 0.79f, 0.84f, 1f), 0.55f)
             }
         );
 
+        // Permukaan air terpisah di dalam ember agar bisa kosong (nonaktif) dan naik/turun sesuai isi air aktual
+        GameObject airObj = new GameObject("VisualAirDalamEmber");
+        airObj.transform.SetParent(root.transform, false);
+        airObj.transform.localPosition = new Vector3(0f, 0.055f, 0f);
+
+        FlatMeshBuilder bAir = new FlatMeshBuilder(1);
+        Vector3[] rPermukaanAir = BuatCincin(Vector3.zero, 0.104f, seg);
+        bAir.TambahTutup(rPermukaanAir, Vector3.up, 0);
+
+        PasangKomponenMesh(
+            airObj,
+            bAir.Bangun("Mesh_IsiAirEmber"),
+            new Material[]
+            {
+                BuatMat("Mat_IsiAirEmber", new Color(0.24f, 0.74f, 0.96f, 1f), 0.78f)
+            }
+        );
+        airObj.SetActive(false);
+
         return root;
+    }
+
+    public static void PerbaruiVisualIsiAirEmber(GameObject objekEmber, float rasioIsiAir)
+    {
+        if (objekEmber == null) return;
+
+        Transform trAir = CariChildRekursif(objekEmber.transform, "VisualAirDalamEmber");
+        if (trAir == null) return;
+
+        bool adaAir = rasioIsiAir > 0.01f;
+        if (trAir.gameObject.activeSelf != adaAir)
+        {
+            trAir.gameObject.SetActive(adaAir);
+        }
+
+        if (adaAir)
+        {
+            float t = Mathf.Clamp01(rasioIsiAir);
+            float posY = Mathf.Lerp(-0.115f, 0.055f, t);
+            float skalaXZ = Mathf.Lerp(0.76f, 1.0f, t);
+            trAir.localPosition = new Vector3(0f, posY, 0f);
+            trAir.localScale = new Vector3(skalaXZ, 1f, skalaXZ);
+        }
+    }
+
+    private static Transform CariChildRekursif(Transform induk, string nama)
+    {
+        if (induk == null) return null;
+        for (int i = 0; i < induk.childCount; i++)
+        {
+            Transform anak = induk.GetChild(i);
+            if (anak.name == nama) return anak;
+            Transform hasil = CariChildRekursif(anak, nama);
+            if (hasil != null) return hasil;
+        }
+        return null;
+    }
+
+    // =========================================================================
+    // 5. MODEL 3D PETA LAPANGAN (PAPAN KLIP + KERTAS TOPOGRAFI + PIN LIVE PEMAIN)
+    // =========================================================================
+
+    public static GameObject BuatModelPeta(Transform parent)
+    {
+        GameObject root = new GameObject("Tool3D_Peta");
+        if (parent != null) root.transform.SetParent(parent, false);
+        // Posisi miring nyaman menghadap mata pemain di sisi kanan-tengah FPP
+        root.transform.localPosition = new Vector3(-0.04f, 0.02f, 0.11f);
+        root.transform.localRotation = Quaternion.Euler(20f, -14f, 2f);
+        root.transform.localScale = Vector3.one;
+
+        FlatMeshBuilder b = new FlatMeshBuilder(3);
+        const int SUB_PAPAN_KAYU = 0;
+        const int SUB_KERTAS = 1;
+        const int SUB_KLIP_LOGAM = 2;
+
+        // 1. Papan alas kayu lapangan (0.276m x 0.292m x 0.010m)
+        TambahKotak3D(b, new Vector3(0f, 0f, 0.002f), new Vector3(0.276f, 0.292f, 0.010f), SUB_PAPAN_KAYU);
+
+        // 2. Lembaran kertas perkamen peta di bagian depan (-Z menghadap kamera) + gulungan lipatan tipis di tepi kiri/kanan
+        TambahKotak3D(b, new Vector3(0f, -0.005f, -0.0042f), new Vector3(0.252f, 0.256f, 0.003f), SUB_KERTAS);
+        b.TambahPipaSegmen(
+            new Vector3(-0.128f, -0.133f, -0.0045f),
+            new Vector3(-0.128f, 0.123f, -0.0045f),
+            0.0055f, 0.0055f, 7, SUB_KERTAS
+        );
+        b.TambahPipaSegmen(
+            new Vector3(0.128f, -0.133f, -0.0045f),
+            new Vector3(0.128f, 0.123f, -0.0045f),
+            0.0055f, 0.0055f, 7, SUB_KERTAS
+        );
+
+        // 3. Penjepit kuningan / logam di bagian atas papan klip
+        TambahKotak3D(b, new Vector3(0f, 0.132f, -0.0055f), new Vector3(0.096f, 0.022f, 0.010f), SUB_KLIP_LOGAM);
+        TambahKotak3D(b, new Vector3(0f, 0.146f, -0.0045f), new Vector3(0.044f, 0.012f, 0.008f), SUB_KLIP_LOGAM);
+
+        PasangKomponenMesh(
+            root,
+            b.Bangun("Mesh_Tool_PetaPapan"),
+            new Material[]
+            {
+                BuatMat("Mat_PapanPetaKayu", new Color(0.36f, 0.23f, 0.13f, 1f), 0.22f),
+                BuatMat("Mat_KertasPerkamenPeta", new Color(0.90f, 0.85f, 0.72f, 1f), 0.08f),
+                BuatMat("Mat_KlipPetaLogam", new Color(0.78f, 0.66f, 0.28f, 1f), 0.58f)
+            }
+        );
+
+        // 4. Bidang quad ber-UV penuh untuk merender tekstur bentuk map sebenarnya di permukaan kertas
+        const float ukuranQuad = 0.236f;
+        GameObject quadObj = new GameObject("BidangGambarPeta3D");
+        quadObj.transform.SetParent(root.transform, false);
+        quadObj.transform.localPosition = new Vector3(0f, -0.005f, -0.0064f);
+        quadObj.transform.localRotation = Quaternion.identity;
+
+        Mesh quadMesh = BuatMeshQuadPetaBerUV(ukuranQuad, ukuranQuad);
+        MeshFilter qMf = quadObj.AddComponent<MeshFilter>();
+        MeshRenderer qMr = quadObj.AddComponent<MeshRenderer>();
+        qMf.sharedMesh = quadMesh;
+        qMr.sharedMaterial = BuatMatTeksturPeta("Mat_GambarPetaTopografi3D");
+        qMr.shadowCastingMode = ShadowCastingMode.Off;
+        qMr.receiveShadows = false;
+
+        // 5. Pin Panah 3D Posisi Pemain yang bergerak & berputar real-time di atas kertas peta
+        GameObject pinObj = new GameObject("PinPosisiPemain3D");
+        pinObj.transform.SetParent(quadObj.transform, false);
+        pinObj.transform.localPosition = new Vector3(0f, 0f, -0.0018f);
+        pinObj.transform.localRotation = Quaternion.identity;
+
+        FlatMeshBuilder pinBuilder = new FlatMeshBuilder(2);
+        Vector3 puncak = new Vector3(0f, 0.011f, -0.0006f);
+        Vector3 kiriBawah = new Vector3(-0.0075f, -0.008f, -0.0006f);
+        Vector3 kananBawah = new Vector3(0.0075f, -0.008f, -0.0006f);
+        Vector3 lekukEkor = new Vector3(0f, -0.0035f, -0.0006f);
+        // Sisi depan menghadap -Z (ke arah mata pemain)
+        pinBuilder.TambahSegitiga(puncak, lekukEkor, kiriBawah, 0);
+        pinBuilder.TambahSegitiga(puncak, kananBawah, lekukEkor, 0);
+        // Titik inti emas kecil di tengah panah
+        Vector3[] cincinInti = BuatCincinXY(new Vector3(0f, -0.0005f, -0.0011f), 0.0026f, 6);
+        pinBuilder.TambahTutup(cincinInti, Vector3.back, 1);
+
+        PasangKomponenMesh(
+            pinObj,
+            pinBuilder.Bangun("Mesh_PinPemainPeta3D"),
+            new Material[]
+            {
+                BuatMatUnlitWarna("Mat_PinPanahMerah", new Color(0.98f, 0.20f, 0.15f, 1f)),
+                BuatMatUnlitWarna("Mat_PinIntiKuning", new Color(1.0f, 0.94f, 0.72f, 1f))
+            }
+        );
+
+        HandheldMap3DUpdater updater = root.AddComponent<HandheldMap3DUpdater>();
+        updater.rendererBidangPeta = qMr;
+        updater.pinPemain3D = pinObj.transform;
+        updater.ukuranBidangKertas = new Vector2(ukuranQuad, ukuranQuad);
+        updater.tinggiPinDariKertas = -0.0018f;
+
+        return root;
+    }
+
+    private static void TambahKotak3D(FlatMeshBuilder b, Vector3 pusat, Vector3 ukuran, int sub)
+    {
+        Vector3 awal = pusat - new Vector3(0f, 0f, ukuran.z * 0.5f);
+        Vector3 akhir = pusat + new Vector3(0f, 0f, ukuran.z * 0.5f);
+        b.TambahBalokTerarah(awal, akhir, ukuran.x, ukuran.y, sub);
+    }
+
+    private static Vector3[] BuatCincinXY(Vector3 pusat, float radius, int segmen)
+    {
+        Vector3[] r = new Vector3[segmen];
+        for (int i = 0; i < segmen; i++)
+        {
+            float a = i * Mathf.PI * 2f / segmen;
+            r[i] = pusat + new Vector3(Mathf.Cos(a) * radius, Mathf.Sin(a) * radius, 0f);
+        }
+        return r;
+    }
+
+    private static Mesh BuatMeshQuadPetaBerUV(float lebar, float tinggi)
+    {
+        float hx = lebar * 0.5f;
+        float hy = tinggi * 0.5f;
+
+        Mesh m = new Mesh { name = "Mesh_QuadGambarPeta3D" };
+        m.vertices = new Vector3[]
+        {
+            new Vector3(-hx, -hy, 0f),
+            new Vector3(-hx,  hy, 0f),
+            new Vector3( hx,  hy, 0f),
+            new Vector3( hx, -hy, 0f)
+        };
+        m.normals = new Vector3[]
+        {
+            Vector3.back,
+            Vector3.back,
+            Vector3.back,
+            Vector3.back
+        };
+        m.uv = new Vector2[]
+        {
+            new Vector2(0f, 0f),
+            new Vector2(0f, 1f),
+            new Vector2(1f, 1f),
+            new Vector2(1f, 0f)
+        };
+        m.triangles = new int[] { 0, 1, 2, 0, 2, 3 };
+        m.RecalculateBounds();
+        return m;
+    }
+
+    private static Material BuatMatTeksturPeta(string nama)
+    {
+        Shader sh = Shader.Find("Universal Render Pipeline/Unlit");
+        if (sh == null) sh = Shader.Find("Unlit/Texture");
+        if (sh == null) sh = Shader.Find("Universal Render Pipeline/Lit");
+        if (sh == null) sh = Shader.Find("Standard");
+
+        Material mat = new Material(sh) { name = nama };
+        if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
+        if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
+        if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.05f);
+        return mat;
+    }
+
+    private static Material BuatMatUnlitWarna(string nama, Color warna)
+    {
+        Shader sh = Shader.Find("Universal Render Pipeline/Unlit");
+        if (sh == null) sh = Shader.Find("Universal Render Pipeline/Lit");
+        if (sh == null) sh = Shader.Find("Standard");
+
+        Material mat = new Material(sh) { name = nama };
+        if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", warna);
+        if (mat.HasProperty("_Color")) mat.SetColor("_Color", warna);
+        return mat;
     }
 
     private static void PasangKomponenMesh(GameObject go, Mesh mesh, Material[] mats)

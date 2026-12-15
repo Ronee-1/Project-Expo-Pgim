@@ -4,12 +4,13 @@ using UnityEngine;
 /// <summary>
 /// Penyimpanan dan pengelola pengaturan permainan secara terpusat (tersimpan otomatis di PlayerPrefs):
 /// - Sensitivitas Mouse (Mouse Sensitivity) untuk kamera First-Person (MouseMovement).
-/// - Volume Utama (Master Volume), Volume Efek Suara (SFX Volume), dan Volume Lingkungan (Ambience Volume).
+/// - Volume Utama (Master Volume), Volume Musik Latar (Music Volume), Volume Efek Suara (SFX Volume), dan Volume Lingkungan (Ambience Volume).
 /// </summary>
 public static class GameSettings
 {
     private const string KeyMouseSensitivity = "ExpiPGIM_MouseSensitivity";
     private const string KeyMasterVolume = "ExpiPGIM_MasterVolume";
+    private const string KeyMusicVolume = "ExpiPGIM_MusicVolume";
     private const string KeySfxVolume = "ExpiPGIM_SfxVolume";
     private const string KeyAmbienceVolume = "ExpiPGIM_AmbienceVolume";
 
@@ -18,12 +19,14 @@ public static class GameSettings
     public const float MaxMouseSensitivity = 1200f;
 
     public const float DefaultMasterVolume = 0.85f;
+    public const float DefaultMusicVolume = 0.75f;
     public const float DefaultSfxVolume = 1.00f;
     public const float DefaultAmbienceVolume = 0.80f;
 
     private static bool _sudahDimuat;
     private static float _mouseSensitivity = DefaultMouseSensitivity;
     private static float _masterVolume = DefaultMasterVolume;
+    private static float _musicVolume = DefaultMusicVolume;
     private static float _sfxVolume = DefaultSfxVolume;
     private static float _ambienceVolume = DefaultAmbienceVolume;
 
@@ -51,6 +54,15 @@ public static class GameSettings
         {
             PastikanDimuat();
             return _masterVolume;
+        }
+    }
+
+    public static float MusicVolume
+    {
+        get
+        {
+            PastikanDimuat();
+            return _musicVolume;
         }
     }
 
@@ -83,6 +95,7 @@ public static class GameSettings
             MaxMouseSensitivity
         );
         _masterVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(KeyMasterVolume, DefaultMasterVolume));
+        _musicVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(KeyMusicVolume, DefaultMusicVolume));
         _sfxVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(KeySfxVolume, DefaultSfxVolume));
         _ambienceVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(KeyAmbienceVolume, DefaultAmbienceVolume));
 
@@ -117,6 +130,19 @@ public static class GameSettings
         OnSettingsChanged?.Invoke();
     }
 
+    public static void SetMusicVolume(float nilaiBaru, bool simpanSegera = false)
+    {
+        PastikanDimuat();
+        float clamped = Mathf.Clamp01(nilaiBaru);
+        if (Mathf.Approximately(_musicVolume, clamped)) return;
+
+        _musicVolume = clamped;
+        PlayerPrefs.SetFloat(KeyMusicVolume, _musicVolume);
+        if (simpanSegera) PlayerPrefs.Save();
+
+        OnSettingsChanged?.Invoke();
+    }
+
     public static void SetSfxVolume(float nilaiBaru, bool simpanSegera = false)
     {
         PastikanDimuat();
@@ -148,11 +174,13 @@ public static class GameSettings
         _sudahDimuat = true;
         _mouseSensitivity = DefaultMouseSensitivity;
         _masterVolume = DefaultMasterVolume;
+        _musicVolume = DefaultMusicVolume;
         _sfxVolume = DefaultSfxVolume;
         _ambienceVolume = DefaultAmbienceVolume;
 
         PlayerPrefs.SetFloat(KeyMouseSensitivity, _mouseSensitivity);
         PlayerPrefs.SetFloat(KeyMasterVolume, _masterVolume);
+        PlayerPrefs.SetFloat(KeyMusicVolume, _musicVolume);
         PlayerPrefs.SetFloat(KeySfxVolume, _sfxVolume);
         PlayerPrefs.SetFloat(KeyAmbienceVolume, _ambienceVolume);
         PlayerPrefs.Save();
@@ -167,6 +195,7 @@ public static class GameSettings
         PastikanDimuat();
         PlayerPrefs.SetFloat(KeyMouseSensitivity, _mouseSensitivity);
         PlayerPrefs.SetFloat(KeyMasterVolume, _masterVolume);
+        PlayerPrefs.SetFloat(KeyMusicVolume, _musicVolume);
         PlayerPrefs.SetFloat(KeySfxVolume, _sfxVolume);
         PlayerPrefs.SetFloat(KeyAmbienceVolume, _ambienceVolume);
         PlayerPrefs.Save();

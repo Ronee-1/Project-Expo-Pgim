@@ -7,19 +7,20 @@ using UnityEngine.InputSystem;
 #endif
 
 /// <summary>
-/// Sistem inventori 4 Slot Tangan pemain:
-/// - Otomatis membekali pemain dengan 3 Tools utama di awal permainan:
+/// Sistem inventori 5 Slot Tangan pemain:
+/// - Otomatis membekali pemain dengan 4 perlengkapan bawaan di awal permainan:
 ///   Slot 1: APAR (semprot busa pemadam api),
-///   Slot 2: Cangkul (mencangkul tanah sekat bakar & meredam bara akar pohon),
+///   Slot 2: Cangkul (mencangkul tanah sekat bakar & menggali api gambut),
 ///   Slot 3: Jaring (menyapu/menangkap objek & memadamkan percikan bara),
-///   Slot 4: Kosong (untuk mengambil item tambahan di dunia dengan [E]).
-/// - Navigasi tombol angka 1, 2, 3, 4 atau Scroll Wheel mouse.
+///   Slot 4: Peta (melihat bentuk fisik map, sungai, hutan tepi, posko/desa, & posisi pemain),
+///   Slot 5: Kosong (untuk mengambil item tambahan di dunia seperti Ember Air dengan [E]).
+/// - Navigasi tombol angka 1, 2, 3, 4, 5 atau Scroll Wheel mouse.
 /// - Terhubung otomatis ke ProceduralFPPViewmodel.WeaponMount dan PlayerHUD.
 /// </summary>
 [DisallowMultipleComponent]
 public class PlayerHotbar : MonoBehaviour
 {
-    public const int JumlahSlotTangan = 4;
+    public const int JumlahSlotTangan = 5;
 
     [Serializable]
     public class SlotTanganData
@@ -67,14 +68,17 @@ public class PlayerHotbar : MonoBehaviour
     [Tooltip("Jenis alat yang saat ini sedang dipegang pemain pada slot aktif.")]
     public JenisAlat alatAktif = JenisAlat.TanganKosong;
 
-    [Header("4 Slot Tangan (Slot 1 - 4)")]
-    [Tooltip("Jika aktif, otomatis mengisi Slot 1 = APAR, Slot 2 = Cangkul, Slot 3 = Jaring saat mulai.")]
-    [SerializeField] private bool bekaliToolsUtamaSaatMulai = true;
+    private const int VersiModeCollectibleTerbaru = 1;
+
+    [Header("5 Slot Tangan (Slot 1 - 5)")]
+    [Tooltip("Jika nonaktif (default mode Collectible), seluruh slot mulai kosong dan peralatan dikumpulkan dari interest point di map.")]
+    [SerializeField] private bool bekaliToolsUtamaSaatMulai = false;
+    [SerializeField, HideInInspector] private int _versiModeCollectible = 0;
     [SerializeField] private SlotTanganData[] slotTangan = new SlotTanganData[JumlahSlotTangan];
     [SerializeField] private int indexSlotAktif = 0;
 
     [Header("Interaksi Ambil / Jatuhkan Item")]
-    [SerializeField] private float jarakInteraksiAmbil = 5.5f;
+    [SerializeField] private float jarakInteraksiAmbil = 6.5f;
     [SerializeField] private LayerMask layerRaycastAmbil = ~0;
 
     [Header("Pengaturan APAR, Cangkul, & Jaring")]
@@ -99,6 +103,11 @@ public class PlayerHotbar : MonoBehaviour
 
     private PickupableItem _targetPickupTerdeteksi;
     private PeatFire _targetGambutTerdeteksi;
+    private bool _sedangMenatapSumberAirEmber;
+    private float _progresAnimasiCidukAir;
+    private bool _sedangMencidukAir;
+    private GameObject _cachedRiverObj;
+    private PlayerMovement _playerMovement;
     private ParticleSystem _partikelBusaApar;
     private ParticleSystem _partikelSiramEmber;
     private ParticleSystem _partikelAnginJaring;
@@ -120,6 +129,16 @@ public class PlayerHotbar : MonoBehaviour
     public PickupableItem TargetPickupSaatIni => _targetPickupTerdeteksi;
     public PeatFire TargetGambutSaatIni => _targetGambutTerdeteksi;
     public bool SedangMenyemprotApar => _sedangMenyemprot;
+    public bool SedangMenatapAirUntukEmber => _sedangMenatapSumberAirEmber;
+    public bool BisaIsiAirEmberSaatIni
+    {
+        get
+        {
+            if (!_sedangMenatapSumberAirEmber) return false;
+            SlotTanganData slot = SlotAktif;
+            return slot != null && !slot.IsKosong && slot.jenisItem == JenisItemTangan.EmberAir && slot.muatan < slot.muatanMaks - 0.5f;
+        }
+    }
 
     /// <summary>
     /// Menyinkronkan field <see cref="alatAktif"/> sesuai item yang sedang dipegang pada slot aktif.
@@ -136,8 +155,27 @@ public class PlayerHotbar : MonoBehaviour
         alatAktif = PickupableItem.KonversiKeJenisAlat(slot.jenisItem, slot.namaItem);
     }
 
+    private void OnValidate()
+    {
+        TerapkanMigrasiModeCollectibleJikaPerlu();
+    }
+
+    private void TerapkanMigrasiModeCollectibleJikaPerlu()
+    {
+        if (_versiModeCollectible >= VersiModeCollectibleTerbaru)
+            return;
+
+        bekaliToolsUtamaSaatMulai = false;
+        if (jarakInteraksiAmbil < 6.5f)
+        {
+            jarakInteraksiAmbil = 6.5f;
+        }
+        _versiModeCollectible = VersiModeCollectibleTerbaru;
+    }
+
     private void Awake()
     {
+        TerapkanMigrasiModeCollectibleJikaPerlu();
         if (Instance == null || Instance == this)
         {
             Instance = this;
@@ -198,14 +236,70 @@ public class PlayerHotbar : MonoBehaviour
     {
         HentikanSemprotanApar();
         _sedangMengayunTool = false;
+        WorldMapSystem.Instance?.TutupPetaJikaTerbuka(false);
         ResetPoseToolAktif();
     }
 
     /// <summary>
-    /// Memastikan Slot 1 = APAR, Slot 2 = Cangkul, dan Slot 3 = Jaring lengkap dengan model 3D-nya
-    /// terpasang rapi di genggaman tangan pemain (WeaponMount).
+    /// Mengosongkan seluruh 5 slot tangan di awal sesi permainan agar pemain memulai dengan Tangan Kosong
+    /// dan mencari peralatan (APAR, Cangkul, Jaring, Peta, Ember Air) sebagai collectibles di tiap interest point map.
     /// </summary>
-    [ContextMenu("Pasang Tools Utama (APAR, Cangkul, Jaring)")]
+    public void ResetHotbarKosongAwal()
+    {
+        TerapkanMigrasiModeCollectibleJikaPerlu();
+        ResolveReferences();
+        PastikanUkuranArraySlot();
+
+        if (_viewmodel != null && _viewmodel.WeaponMount == null && Application.isPlaying)
+        {
+            _viewmodel.GenerateViewmodel();
+        }
+
+        HentikanSemprotanApar();
+        _sedangMengayunTool = false;
+        WorldMapSystem.Instance?.TutupPetaJikaTerbuka(false);
+
+        for (int i = 0; i < JumlahSlotTangan; i++)
+        {
+            SlotTanganData s = slotTangan[i];
+            if (s == null) continue;
+
+            if (s.objekVisual != null)
+            {
+                if (Application.isPlaying) Destroy(s.objekVisual);
+                else DestroyImmediate(s.objekVisual);
+            }
+            s.Kosongkan();
+        }
+
+        indexSlotAktif = 0;
+        _targetPickupTerdeteksi = null;
+        SinkronisasiObjekDiTangan();
+
+        OnSlotSelected?.Invoke(indexSlotAktif);
+        OnHotbarChanged?.Invoke();
+    }
+
+    public int CariIndexSlotBerdasarkanJenis(JenisItemTangan jenis)
+    {
+        if (jenis == JenisItemTangan.Kosong) return -1;
+        PastikanUkuranArraySlot();
+        for (int i = 0; i < JumlahSlotTangan; i++)
+        {
+            SlotTanganData s = slotTangan[i];
+            if (s != null && !s.IsKosong && s.jenisItem == jenis)
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /// <summary>
+    /// Memastikan Slot 1 = APAR, Slot 2 = Cangkul, Slot 3 = Jaring, dan Slot 4 = Peta lengkap dengan model 3D-nya
+    /// terpasang rapi di genggaman tangan pemain (WeaponMount), sedangkan Slot 5 kosong untuk pickup item.
+    /// </summary>
+    [ContextMenu("Debug: Pasang Semua Tools Utama Langsung")]
     public void SiapkanToolsUtamaPemain()
     {
         _frameTerakhirSiapkanTools = Time.frameCount;
@@ -261,10 +355,21 @@ public class PlayerHotbar : MonoBehaviour
             mount
         );
 
-        // Slot 4: Biarkan kosong jika sebelumnya bukan pickup aktif
-        if (slotTangan[3].sumberPickup == null)
+        // Slot 4: Peta Wilayah
+        WorldMapSystem.PastikanTersedia();
+        PasangToolBawaanPadaSlot(
+            3,
+            "Peta",
+            JenisItemTangan.Peta,
+            new Color(0.95f, 0.82f, 0.46f, 1f),
+            false,
+            mount
+        );
+
+        // Slot 5: Biarkan kosong jika sebelumnya bukan pickup aktif (untuk Ember Air, dll.)
+        if (slotTangan[4].sumberPickup == null)
         {
-            slotTangan[3].Kosongkan();
+            slotTangan[4].Kosongkan();
         }
 
         indexSlotAktif = 0;
@@ -340,6 +445,37 @@ public class PlayerHotbar : MonoBehaviour
         if (pickup == null) return false;
         PastikanUkuranArraySlot();
 
+        JenisItemTangan jenisMasuk = pickup.jenisItem == JenisItemTangan.Kosong
+            ? JenisItemTangan.AlatUmum
+            : pickup.jenisItem;
+
+        // Jika pemain sudah memiliki alat utama dengan jenis yang sama, jadikan isi ulang penuh agar slot tidak duplikat
+        if (jenisMasuk != JenisItemTangan.AlatUmum &&
+            jenisMasuk != JenisItemTangan.Medkit &&
+            jenisMasuk != JenisItemTangan.TabungOksigen)
+        {
+            int slotSama = CariIndexSlotBerdasarkanJenis(jenisMasuk);
+            if (slotSama >= 0)
+            {
+                SlotTanganData existing = slotTangan[slotSama];
+                if (existing.gunakanMuatan)
+                {
+                    existing.muatan = existing.muatanMaks;
+                }
+
+                pickup.KonsumsiSebagaiIsiUlang();
+                PilihSlot(slotSama);
+                OnHotbarChanged?.Invoke();
+                GameAudioManager.Instance?.MainkanAmbilItem();
+                PlayerHUD.Instance?.TampilkanNotifikasiCollectible(
+                    $"{existing.namaItem.ToUpperInvariant()} DIISI ULANG!",
+                    "Muatan penuh (100%) — siap digunakan kembali",
+                    existing.warnaIkon
+                );
+                return true;
+            }
+        }
+
         int targetIndex = -1;
         if (slotTangan[indexSlotAktif].IsKosong)
         {
@@ -365,7 +501,7 @@ public class PlayerHotbar : MonoBehaviour
 
         SlotTanganData slot = slotTangan[targetIndex];
         slot.namaItem = string.IsNullOrWhiteSpace(pickup.namaItem) ? pickup.gameObject.name : pickup.namaItem;
-        slot.jenisItem = pickup.jenisItem == JenisItemTangan.Kosong ? JenisItemTangan.AlatUmum : pickup.jenisItem;
+        slot.jenisItem = jenisMasuk;
         slot.ikonKustom = pickup.ikonKustom;
         slot.warnaIkon = pickup.warnaIkon;
         slot.gunakanMuatan = pickup.gunakanMuatan;
@@ -385,7 +521,34 @@ public class PlayerHotbar : MonoBehaviour
         OnSlotSelected?.Invoke(indexSlotAktif);
         OnHotbarChanged?.Invoke();
         GameAudioManager.Instance?.MainkanAmbilItem();
+
+        PlayerHUD.Instance?.TampilkanNotifikasiCollectible(
+            $"COLLECTIBLE: {slot.namaItem.ToUpperInvariant()}!",
+            AmbilSubjudulNotifikasiAlat(slot.jenisItem, targetIndex + 1, slot.muatan),
+            slot.warnaIkon
+        );
         return true;
+    }
+
+    private static string AmbilSubjudulNotifikasiAlat(JenisItemTangan jenis, int nomorSlot, float muatanSaatIni = 100f)
+    {
+        switch (jenis)
+        {
+            case JenisItemTangan.AparPemadam:
+                return $"Masuk ke Slot [{nomorSlot}]  •  Tahan Klik Kiri untuk semprot busa pemadam api";
+            case JenisItemTangan.Cangkul:
+                return $"Masuk ke Slot [{nomorSlot}]  •  Klik Kiri untuk gali sekat bakar & api gambut";
+            case JenisItemTangan.Jaring:
+                return $"Masuk ke Slot [{nomorSlot}]  •  Klik Kiri untuk mengayunkan sapuan jaring";
+            case JenisItemTangan.Peta:
+                return $"Masuk ke Slot [{nomorSlot}]  •  Klik Kiri atau tekan [M] untuk membuka Peta Wilayah";
+            case JenisItemTangan.EmberAir:
+                return muatanSaatIni <= 0.5f
+                    ? $"Masuk ke Slot [{nomorSlot}]  •  Dekati air sungai & tekan [E] untuk Isi Air"
+                    : $"Masuk ke Slot [{nomorSlot}]  •  Klik Kiri untuk menyiramkan air pemadam";
+            default:
+                return $"Tersimpan di Slot Tangan [{nomorSlot}]";
+        }
     }
 
     public bool JatuhkanItemSlotAktif()
@@ -469,6 +632,11 @@ public class PlayerHotbar : MonoBehaviour
             _playerStats = GetComponent<PlayerStats>();
         }
 
+        if (_playerMovement == null)
+        {
+            _playerMovement = GetComponent<PlayerMovement>();
+        }
+
         if (_firebreakSystem == null && Application.isPlaying)
         {
             _firebreakSystem = TerrainFirebreakSystem.PastikanTersedia(gameObject);
@@ -508,6 +676,11 @@ public class PlayerHotbar : MonoBehaviour
                 }
             }
 
+            if (slot.jenisItem == JenisItemTangan.EmberAir)
+            {
+                ProceduralHandToolsBuilder.PerbaruiVisualIsiAirEmber(slot.objekVisual, slot.RasioMuatan);
+            }
+
             slot.objekVisual.SetActive(i == indexSlotAktif);
         }
 
@@ -540,6 +713,7 @@ public class PlayerHotbar : MonoBehaviour
         if (TekanAngkaSlot(2)) { PilihSlot(1); return; }
         if (TekanAngkaSlot(3)) { PilihSlot(2); return; }
         if (TekanAngkaSlot(4)) { PilihSlot(3); return; }
+        if (TekanAngkaSlot(5)) { PilihSlot(4); return; }
 
         float scroll = Input.GetAxis("Mouse ScrollWheel");
 #if ENABLE_INPUT_SYSTEM
@@ -558,22 +732,23 @@ public class PlayerHotbar : MonoBehaviour
         }
     }
 
-    private static bool TekanAngkaSlot(int nomor1Sampai4)
+    private static bool TekanAngkaSlot(int nomor1Sampai5)
     {
-        KeyCode alpha = KeyCode.Alpha0 + nomor1Sampai4;
-        KeyCode keypad = KeyCode.Keypad0 + nomor1Sampai4;
+        KeyCode alpha = KeyCode.Alpha0 + nomor1Sampai5;
+        KeyCode keypad = KeyCode.Keypad0 + nomor1Sampai5;
         if (Input.GetKeyDown(alpha) || Input.GetKeyDown(keypad))
             return true;
 
 #if ENABLE_INPUT_SYSTEM
         if (Keyboard.current != null)
         {
-            switch (nomor1Sampai4)
+            switch (nomor1Sampai5)
             {
                 case 1: return Keyboard.current.digit1Key.wasPressedThisFrame || Keyboard.current.numpad1Key.wasPressedThisFrame;
                 case 2: return Keyboard.current.digit2Key.wasPressedThisFrame || Keyboard.current.numpad2Key.wasPressedThisFrame;
                 case 3: return Keyboard.current.digit3Key.wasPressedThisFrame || Keyboard.current.numpad3Key.wasPressedThisFrame;
                 case 4: return Keyboard.current.digit4Key.wasPressedThisFrame || Keyboard.current.numpad4Key.wasPressedThisFrame;
+                case 5: return Keyboard.current.digit5Key.wasPressedThisFrame || Keyboard.current.numpad5Key.wasPressedThisFrame;
             }
         }
 #endif
@@ -584,6 +759,7 @@ public class PlayerHotbar : MonoBehaviour
     {
         _targetPickupTerdeteksi = null;
         _targetGambutTerdeteksi = null;
+        _sedangMenatapSumberAirEmber = false;
         if (_mainCamera == null) return;
 
         Ray ray = new Ray(_mainCamera.transform.position, _mainCamera.transform.forward);
@@ -616,6 +792,115 @@ public class PlayerHotbar : MonoBehaviour
                 _targetGambutTerdeteksi = gambut;
             }
         }
+
+        // Cek apakah pemain sedang memegang Ember Air dan menghadap/berada di dekat permukaan air sungai terbuka
+        SlotTanganData slot = SlotAktif;
+        if (slot != null && !slot.IsKosong && slot.jenisItem == JenisItemTangan.EmberAir)
+        {
+            _sedangMenatapSumberAirEmber = CekSedangMenghadapAirTerbuka(ray);
+        }
+    }
+
+    private bool CekSedangMenghadapAirTerbuka(Ray cameraRay)
+    {
+        if (_playerMovement != null && _playerMovement.IsInWater)
+        {
+            return true;
+        }
+
+        if (_cachedRiverObj == null)
+        {
+            _cachedRiverObj = GameObject.Find("RiverWater");
+        }
+        if (_cachedRiverObj == null || !_cachedRiverObj.activeInHierarchy)
+        {
+            return false;
+        }
+
+        Collider riverCol = _cachedRiverObj.GetComponent<Collider>();
+        float permukaanAirY = riverCol != null ? riverCol.bounds.max.y : _cachedRiverObj.transform.position.y;
+        const float jarakJangkauIsiAir = 8.5f;
+
+        // 1. Cek perpotongan garis pandang kamera dengan bidang permukaan air (y = permukaanAirY)
+        //    yang TIDAK terhalang oleh permukaan tanah daratan (TerrainCollider) di atasnya
+        if (cameraRay.direction.y < -0.02f && cameraRay.origin.y > permukaanAirY - 0.15f)
+        {
+            float jarakKeBidangAir = (permukaanAirY - cameraRay.origin.y) / cameraRay.direction.y;
+            if (jarakKeBidangAir > 0.1f && jarakKeBidangAir <= jarakJangkauIsiAir)
+            {
+                Vector3 titikAir = cameraRay.GetPoint(jarakKeBidangAir);
+                bool dalamCakupanSungai = riverCol == null ||
+                    (titikAir.x >= riverCol.bounds.min.x && titikAir.x <= riverCol.bounds.max.x &&
+                     titikAir.z >= riverCol.bounds.min.z && titikAir.z <= riverCol.bounds.max.z);
+
+                if (dalamCakupanSungai)
+                {
+                    float jarakPadatTerdekat = float.MaxValue;
+                    RaycastHit[] hitPadat = Physics.RaycastAll(cameraRay, jarakKeBidangAir + 0.5f, ~0, QueryTriggerInteraction.Ignore);
+                    for (int i = 0; i < hitPadat.Length; i++)
+                    {
+                        Collider c = hitPadat[i].collider;
+                        if (c == null || c.transform.IsChildOf(transform)) continue;
+                        if (c.gameObject == _cachedRiverObj) continue;
+                        if (hitPadat[i].distance < jarakPadatTerdekat)
+                        {
+                            jarakPadatTerdekat = hitPadat[i].distance;
+                        }
+                    }
+
+                    // Jika sinar kamera menyentuh permukaan air sebelum menyentuh dasar sungai/daratan, air benar-benar terbuka!
+                    if (jarakKeBidangAir < jarakPadatTerdekat - 0.04f)
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        // 2. Cek bila pemain berdiri tepat di bibir sungai menghadap ke arah aliran sungai (tanpa harus menunduk tajam)
+        if (cameraRay.direction.y < 0.35f)
+        {
+            Vector3 arahDatar = new Vector3(cameraRay.direction.x, 0f, cameraRay.direction.z);
+            if (arahDatar.sqrMagnitude > 0.01f)
+            {
+                arahDatar.Normalize();
+                Terrain[] terrains = Terrain.activeTerrains;
+                for (int step = 1; step <= 3; step++)
+                {
+                    Vector3 ujiXZ = transform.position + arahDatar * (step * 1.6f);
+                    if (CobaSampleTinggiTerrain(terrains, ujiXZ.x, ujiXZ.z, out float tinggiTanahDepan))
+                    {
+                        if (tinggiTanahDepan <= permukaanAirY - 0.10f && transform.position.y <= permukaanAirY + 5.0f)
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool CobaSampleTinggiTerrain(Terrain[] daftarTerrain, float wx, float wz, out float wy)
+    {
+        if (daftarTerrain != null)
+        {
+            for (int i = 0; i < daftarTerrain.Length; i++)
+            {
+                Terrain t = daftarTerrain[i];
+                if (t == null || t.terrainData == null) continue;
+                Vector3 p = t.transform.position;
+                Vector3 s = t.terrainData.size;
+                if (wx >= p.x && wx <= p.x + s.x && wz >= p.z && wz <= p.z + s.z)
+                {
+                    wy = t.SampleHeight(new Vector3(wx, 0f, wz)) + p.y;
+                    return true;
+                }
+            }
+        }
+        wy = 999f;
+        return false;
     }
 
     private void BacaInputAmbilAtauJatuhkan()
@@ -631,15 +916,52 @@ public class PlayerHotbar : MonoBehaviour
         }
 #endif
 
-        if (tekanAmbil && _targetPickupTerdeteksi != null)
+        if (tekanAmbil)
         {
-            TambahItemKeSlotKosong(_targetPickupTerdeteksi);
-            _targetPickupTerdeteksi = null;
+            if (_targetPickupTerdeteksi != null)
+            {
+                TambahItemKeSlotKosong(_targetPickupTerdeteksi);
+                _targetPickupTerdeteksi = null;
+            }
+            else if (BisaIsiAirEmberSaatIni)
+            {
+                IsiAirKeEmberAktif();
+            }
         }
         else if (tekanJatuh)
         {
             JatuhkanItemSlotAktif();
         }
+    }
+
+    private void IsiAirKeEmberAktif()
+    {
+        SlotTanganData slot = SlotAktif;
+        if (slot == null || slot.IsKosong || slot.jenisItem != JenisItemTangan.EmberAir)
+            return;
+
+        slot.gunakanMuatan = true;
+        slot.muatanMaks = Mathf.Max(1f, slot.muatanMaks);
+        slot.muatan = slot.muatanMaks;
+        if (slot.sumberPickup != null)
+        {
+            slot.sumberPickup.muatanAwal = slot.muatan;
+        }
+
+        ProceduralHandToolsBuilder.PerbaruiVisualIsiAirEmber(slot.objekVisual, slot.RasioMuatan);
+        _sedangMencidukAir = true;
+        _progresAnimasiCidukAir = 0f;
+
+        GameAudioManager.Instance?.MainkanFootstep(JenisPermukaanPijakan.Air, true);
+        GameAudioManager.Instance?.MainkanAmbilItem();
+        OnHotbarChanged?.Invoke();
+
+        PlayerHUD.Instance?.TampilkanNotifikasiCollectible(
+            "EMBER TERISI AIR PENUH!",
+            "Muatan air 100% — Klik Kiri untuk menyiramkan ke api",
+            new Color(0.28f, 0.78f, 0.98f, 1f),
+            2.4f
+        );
     }
 
     // =========================================================================
@@ -698,9 +1020,21 @@ public class PlayerHotbar : MonoBehaviour
             {
                 HentikanSemprotanApar();
                 bool adaAir = !slot.gunakanMuatan || slot.muatan > 0.5f;
-                if (klikKiriSekali && adaAir && !_sedangMengayunTool)
+                if (klikKiriSekali && !_sedangMengayunTool && !_sedangMencidukAir)
                 {
-                    MulaiAyunanTool(JenisItemTangan.EmberAir, 0.44f);
+                    if (adaAir)
+                    {
+                        MulaiAyunanTool(JenisItemTangan.EmberAir, 0.44f);
+                    }
+                    else
+                    {
+                        PlayerHUD.Instance?.TampilkanNotifikasiCollectible(
+                            "EMBER MASIH KOSONG!",
+                            "Dekati air sungai lalu tekan [E] untuk Isi Air terlebih dahulu",
+                            new Color(0.35f, 0.78f, 0.98f, 1f),
+                            2.4f
+                        );
+                    }
                 }
                 break;
             }
@@ -721,6 +1055,16 @@ public class PlayerHotbar : MonoBehaviour
                 if (klikKiriSekali && !_sedangMengayunTool)
                 {
                     MulaiAyunanTool(JenisItemTangan.Jaring, 0.48f);
+                }
+                break;
+            }
+
+            case JenisItemTangan.Peta:
+            {
+                HentikanSemprotanApar();
+                if (klikKiriSekali)
+                {
+                    WorldMapSystem.PastikanTersedia().TogglePetaDariItemTangan();
                 }
                 break;
             }
@@ -783,6 +1127,28 @@ public class PlayerHotbar : MonoBehaviour
             float getar = Mathf.Sin(Time.time * 42f) * 0.003f;
             tr.localPosition = Vector3.Lerp(tr.localPosition, slot.posLokalDasar + new Vector3(getar, 0.02f, 0.03f), 1f - Mathf.Exp(-18f * dt));
             tr.localRotation = Quaternion.Slerp(tr.localRotation, slot.rotLokalDasar * Quaternion.Euler(-7f, 0f, 0f), 1f - Mathf.Exp(-18f * dt));
+            return;
+        }
+
+        // Pose mengangkat papan Peta lebih dekat ke arah pandang saat tampilan peta diperbesar
+        if (slot.jenisItem == JenisItemTangan.Peta && WorldMapSystem.IsMapOverlayOpen)
+        {
+            tr.localPosition = Vector3.Lerp(tr.localPosition, slot.posLokalDasar + new Vector3(-0.04f, 0.04f, -0.02f), 1f - Mathf.Exp(-14f * dt));
+            tr.localRotation = Quaternion.Slerp(tr.localRotation, slot.rotLokalDasar * Quaternion.Euler(-8f, 6f, 0f), 1f - Mathf.Exp(-14f * dt));
+            return;
+        }
+
+        if (_sedangMencidukAir && slot.jenisItem == JenisItemTangan.EmberAir)
+        {
+            _progresAnimasiCidukAir += dt / 0.36f;
+            float s = Mathf.Sin(Mathf.Clamp01(_progresAnimasiCidukAir) * Mathf.PI);
+            tr.localPosition = slot.posLokalDasar + new Vector3(0f, -0.14f * s, 0.08f * s);
+            tr.localRotation = slot.rotLokalDasar * Quaternion.Euler(34f * s, 0f, -8f * s);
+            if (_progresAnimasiCidukAir >= 1f)
+            {
+                _sedangMencidukAir = false;
+                ResetPoseToolAktif();
+            }
             return;
         }
 
@@ -1174,6 +1540,11 @@ public class PlayerHotbar : MonoBehaviour
         if (slot != null && slot.gunakanMuatan)
         {
             slot.muatan = Mathf.Max(0f, slot.muatan - 25f);
+            if (slot.sumberPickup != null)
+            {
+                slot.sumberPickup.muatanAwal = slot.muatan;
+            }
+            ProceduralHandToolsBuilder.PerbaruiVisualIsiAirEmber(slot.objekVisual, slot.RasioMuatan);
             OnHotbarChanged?.Invoke();
         }
 
@@ -1300,15 +1671,10 @@ public class PlayerHotbar : MonoBehaviour
             SlotTanganData s = slotTangan[i];
             if (s == null || !s.gunakanMuatan || s.muatan >= s.muatanMaks) continue;
 
+            // Hanya APAR yang memiliki pemulihan tekanan busa bertahap; Ember Air TIDAK mengisi otomatis (harus [E] Isi Air di sungai)
             if (s.jenisItem == JenisItemTangan.AparPemadam)
             {
                 s.muatan = Mathf.Min(s.muatanMaks, s.muatan + isiUlangOtomatisBusaPerDetik * dt);
-            }
-            else if (s.jenisItem == JenisItemTangan.EmberAir)
-            {
-                // Isi ulang air cepat saat di dekat sungai, atau perlahan dari cadangan posko
-                float lajuIsiAir = WaterHazard.SedangTerkenaBahayaAir ? 45f : (isiUlangOtomatisBusaPerDetik * 1.4f);
-                s.muatan = Mathf.Min(s.muatanMaks, s.muatan + lajuIsiAir * dt);
             }
         }
     }

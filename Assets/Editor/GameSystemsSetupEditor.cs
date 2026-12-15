@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
+using UnityEditor.Build;
+using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 
@@ -17,6 +19,82 @@ public static class GameSystemsSetupEditor
     private const string FolderAsetPohon = "Assets/Prefabs/AsetPohonTerbakar";
     private const string PathPrefabPohon = "Assets/Prefabs/PohonMudahTerbakar.prefab";
     private const string FolderAudioSfx = "Assets/Audio/SFX";
+    public const string FolderAudioBgMusic = "Assets/Audio/BG Music";
+    private const string FolderResources = "Assets/Resources";
+    private const string PathBgMusicRegistry = "Assets/Resources/BgMusicRegistry.asset";
+
+    [InitializeOnLoadMethod]
+    private static void JadwalkanSinkronisasiBgMusicSaatLoadEditor()
+    {
+        EditorApplication.delayCall += () =>
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling || EditorApplication.isUpdating)
+                return;
+
+            SinkronkanBgMusicRegistry(false);
+        };
+    }
+
+    public static void SinkronkanBgMusicRegistry(bool paksaSimpanAset)
+    {
+        if (!AssetDatabase.IsValidFolder(FolderAudioBgMusic))
+            return;
+
+        string[] guids = AssetDatabase.FindAssets("t:AudioClip", new[] { FolderAudioBgMusic });
+        List<AudioClip> daftarKlip = new List<AudioClip>(guids.Length);
+        for (int i = 0; i < guids.Length; i++)
+        {
+            string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+            AudioClip clip = AssetDatabase.LoadAssetAtPath<AudioClip>(path);
+            if (clip != null && !daftarKlip.Contains(clip))
+            {
+                daftarKlip.Add(clip);
+            }
+        }
+
+        if (daftarKlip.Count == 0)
+            return;
+
+        PastikanFolderAda(FolderResources);
+
+        BgMusicRegistry registry = AssetDatabase.LoadAssetAtPath<BgMusicRegistry>(PathBgMusicRegistry);
+        bool berubah = false;
+
+        if (registry == null)
+        {
+            registry = ScriptableObject.CreateInstance<BgMusicRegistry>();
+            registry.daftarKlipMusik = daftarKlip.ToArray();
+            AssetDatabase.CreateAsset(registry, PathBgMusicRegistry);
+            berubah = true;
+        }
+        else
+        {
+            bool sama = registry.daftarKlipMusik != null && registry.daftarKlipMusik.Length == daftarKlip.Count;
+            if (sama)
+            {
+                for (int i = 0; i < daftarKlip.Count; i++)
+                {
+                    if (registry.daftarKlipMusik[i] != daftarKlip[i])
+                    {
+                        sama = false;
+                        break;
+                    }
+                }
+            }
+
+            if (!sama)
+            {
+                registry.daftarKlipMusik = daftarKlip.ToArray();
+                EditorUtility.SetDirty(registry);
+                berubah = true;
+            }
+        }
+
+        if (berubah || paksaSimpanAset)
+        {
+            AssetDatabase.SaveAssets();
+        }
+    }
 
     [MenuItem("Tools/Setup HUD, Stats & Spawner Pohon Terbakar")]
     public static void SetupSemuaSistemDiScene()
@@ -52,20 +130,7 @@ public static class GameSystemsSetupEditor
             Debug.LogWarning("[GameSystemsSetupEditor] Objek Player tidak ditemukan di scene aktif.");
         }
 
-        // Pasang PickupableItem pada objek Extinguisher di scene jika belum ada
-        MeshRenderer[] semuaRenderer = UnityEngine.Object.FindObjectsByType<MeshRenderer>();
-        for (int i = 0; i < semuaRenderer.Length; i++)
-        {
-            GameObject go = semuaRenderer[i].gameObject;
-            if (go.name.IndexOf("Extinguisher", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                go.GetComponentInParent<PickupableItem>() == null)
-            {
-                PickupableItem pickup = Undo.AddComponent<PickupableItem>(go);
-                pickup.namaItem = "APAR Pemadam";
-                pickup.jenisItem = JenisItemTangan.AparPemadam;
-                pickup.PastikanAdaCollider();
-            }
-        }
+        // Peralatan Hotbar kini di-spawn otomatis sebagai Collectibles di tiap Interest Point map oleh WorldCollectibleSpawner
 
         // Pastikan objek RiverWater memiliki trigger collider & komponen WaterHazard
         GameObject riverObj = GameObject.Find("RiverWater");
@@ -238,6 +303,24 @@ public static class GameSystemsSetupEditor
         IsiSatuKlipSerialized(so, "klipUiKembali", $"{FolderAudioSfx}/UI_Back.wav");
         IsiSatuKlipSerialized(so, "klipPauseBuka", $"{FolderAudioSfx}/Menu_Open.wav");
         IsiSatuKlipSerialized(so, "klipPauseTutup", $"{FolderAudioSfx}/Menu_Close.wav");
+
+        // Hubungkan berkas musik latar dari Assets/Audio/BG Music
+        SinkronkanBgMusicRegistry(false);
+        if (AssetDatabase.IsValidFolder(FolderAudioBgMusic))
+        {
+            string[] bgGuids = AssetDatabase.FindAssets("t:AudioClip", new[] { FolderAudioBgMusic });
+            string[] bgPaths = new string[bgGuids.Length];
+            for (int i = 0; i < bgGuids.Length; i++)
+            {
+                bgPaths[i] = AssetDatabase.GUIDToAssetPath(bgGuids[i]);
+            }
+
+            if (bgPaths.Length > 0)
+            {
+                IsiSatuKlipSerialized(so, "klipMusikLatar", bgPaths[0]);
+                IsiArrayKlipSerialized(so, "daftarMusikLatar", bgPaths);
+            }
+        }
 
         so.ApplyModifiedProperties();
     }
@@ -471,5 +554,85 @@ public static class GameSystemsSetupEditor
         {
             AssetDatabase.DeleteAsset(assetPath);
         }
+    }
+}
+
+/// <summary>
+/// Memastikan setiap berkas audio baru di Assets/Audio/BG Music otomatis diimpor sebagai audio 2D stereo
+/// dan disinkronkan ke BgMusicRegistry (baik saat impor aset maupun sebelum Build).
+/// </summary>
+public class BgMusicAssetSyncProcessor : AssetPostprocessor, IPreprocessBuildWithReport
+{
+    public int callbackOrder => 0;
+
+    private void OnPreprocessAudio()
+    {
+        if (!assetPath.StartsWith(GameSystemsSetupEditor.FolderAudioBgMusic + "/", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        AudioImporter importer = assetImporter as AudioImporter;
+        if (importer == null) return;
+
+        // Musik latar dimuat di latar belakang & tetap terkompresi di memori agar ringan tanpa jeda awal
+        importer.loadInBackground = true;
+
+        AudioImporterSampleSettings settings = importer.defaultSampleSettings;
+        bool ubahSettings = false;
+        if (settings.loadType == AudioClipLoadType.DecompressOnLoad)
+        {
+            settings.loadType = AudioClipLoadType.CompressedInMemory;
+            ubahSettings = true;
+        }
+        if (!settings.preloadAudioData)
+        {
+            settings.preloadAudioData = true;
+            ubahSettings = true;
+        }
+        if (ubahSettings)
+        {
+            importer.defaultSampleSettings = settings;
+        }
+    }
+
+    private static void OnPostprocessAllAssets(
+        string[] importedAssets,
+        string[] deletedAssets,
+        string[] movedAssets,
+        string[] movedFromAssetPaths)
+    {
+        bool adaPerubahanBgMusic =
+            MengandungPathBgMusic(importedAssets) ||
+            MengandungPathBgMusic(deletedAssets) ||
+            MengandungPathBgMusic(movedAssets) ||
+            MengandungPathBgMusic(movedFromAssetPaths);
+
+        if (!adaPerubahanBgMusic) return;
+
+        EditorApplication.delayCall += () =>
+        {
+            if (!EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                GameSystemsSetupEditor.SinkronkanBgMusicRegistry(false);
+            }
+        };
+    }
+
+    public void OnPreprocessBuild(BuildReport report)
+    {
+        GameSystemsSetupEditor.SinkronkanBgMusicRegistry(true);
+    }
+
+    private static bool MengandungPathBgMusic(string[] daftarPath)
+    {
+        if (daftarPath == null) return false;
+        for (int i = 0; i < daftarPath.Length; i++)
+        {
+            if (!string.IsNullOrEmpty(daftarPath[i]) &&
+                daftarPath[i].StartsWith(GameSystemsSetupEditor.FolderAudioBgMusic, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 }

@@ -11,8 +11,8 @@ public enum JenisPermukaanPijakan
 }
 
 /// <summary>
-/// Pengelola utama seluruh efek suara (SFX), langkah kaki (Footsteps), suara alat pemadam,
-/// audio 3D kobaran api pohon/posko, ambience hutan, serta umpan balik suara bahaya & antarmuka UI.
+/// Pengelola utama musik latar (Background Music), efek suara (SFX), langkah kaki (Footsteps),
+/// suara alat pemadam, audio 3D kobaran api pohon/posko, ambience hutan, serta umpan balik suara bahaya & antarmuka UI.
 /// Terintegrasi penuh dengan pengaturan volume pada <see cref="GameSettings"/>.
 /// </summary>
 [DisallowMultipleComponent]
@@ -20,11 +20,19 @@ public class GameAudioManager : MonoBehaviour
 {
     public static GameAudioManager Instance { get; private set; }
 
+    private const string FolderBgMusicAsset = "Assets/Audio/BG Music";
+    private const string PathDefaultBgMusic = "Assets/Audio/BG Music/Forest Crescendo.mp3";
+    private const string NamaResourceBgMusicRegistry = "BgMusicRegistry";
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStaticState()
     {
         Instance = null;
     }
+
+    [Header("Musik Latar / Background Music (Otomatis Muat dari Assets/Audio/BG Music)")]
+    [SerializeField] private AudioClip klipMusikLatar;
+    [SerializeField] private AudioClip[] daftarMusikLatar;
 
     [Header("Override Klip Langkah Kaki (Opsional - Otomatis Pakai SFX Bawaan Jika Kosong)")]
     [SerializeField] private AudioClip[] klipFootstepRumput;
@@ -69,7 +77,12 @@ public class GameAudioManager : MonoBehaviour
     private AudioSource _srcUi;
     private AudioSource _srcAparLoop;
     private AudioSource _srcAmbience;
+    private AudioSource _srcBgMusic;
     private readonly AudioSource[] _emitterApi3D = new AudioSource[JumlahEmitterApi3D];
+
+    private int _indeksMusikSaatIni;
+    private float _faktorFadeInMusik;
+    private bool _musikDiPauseKarenaVolumeNol;
 
     private Transform _campfireTransform;
     private float _timerCekCampfire;
@@ -112,8 +125,13 @@ public class GameAudioManager : MonoBehaviour
             return;
         }
         Instance = this;
+        if (transform.parent == null)
+        {
+            DontDestroyOnLoad(gameObject);
+        }
 
         GameSettings.PastikanDimuat();
+        MuatKlipMusikLatarOtomatis();
         IsiFallbackKlipProsedural();
         BangunSumberAudio();
     }
@@ -137,6 +155,7 @@ public class GameAudioManager : MonoBehaviour
     {
         SegarkanIkatanEventGlobal();
         TerapkanPerubahanVolume();
+        PastikanMusikLatarBerjalan();
         if (_srcAmbience != null && !_srcAmbience.isPlaying && _srcAmbience.clip != null)
         {
             _srcAmbience.Play();
@@ -167,6 +186,7 @@ public class GameAudioManager : MonoBehaviour
         _campfireTransform = null;
         _sebelumnyaLelahSprint = false;
         SetSemprotanAparAktif(false, false);
+        PastikanMusikLatarBerjalan();
     }
 
     private void Update()
@@ -175,8 +195,12 @@ public class GameAudioManager : MonoBehaviour
         if (unscaledDt <= 0f) unscaledDt = 0.016f;
 
         bool sedangDijeda = Time.timeScale <= 0.0001f;
+        float musicVol = GameSettings.MusicVolume;
         float sfxVol = GameSettings.SfxVolume;
         float ambVol = GameSettings.AmbienceVolume;
+
+        // 0. Kelola pemutaran musik latar (aktif mulus baik di Menu Utama maupun saat Gameplay)
+        PerbaruiMusikLatar(unscaledDt, musicVol);
 
         // 1. Kelola suara loop semprotan APAR
         float targetVolApar = (!sedangDijeda && _targetSemprotApar) ? (0.72f * sfxVol) : 0f;
@@ -278,7 +302,7 @@ public class GameAudioManager : MonoBehaviour
         return JenisPermukaanPijakan.Batu;
     }
 
-    public void MainkanFootstep(JenisPermukaanPijakan permukaan, bool sedangSprint)
+    public void MainkanFootstep(JenisPermukaanPijakan permukaan, bool sedangSprint, bool sedangJongkok = false)
     {
         if (_srcFootstep == null || Time.timeScale <= 0.0001f) return;
 
@@ -299,10 +323,10 @@ public class GameAudioManager : MonoBehaviour
         float offsetKaki = _kakiKiriBerikutnya ? -0.03f : 0.03f;
         _kakiKiriBerikutnya = !_kakiKiriBerikutnya;
 
-        float basePitch = sedangSprint ? 1.07f : 0.98f;
-        _srcFootstep.pitch = Mathf.Clamp(basePitch + offsetKaki + UnityEngine.Random.Range(-0.045f, 0.045f), 0.82f, 1.25f);
+        float basePitch = sedangJongkok ? 0.91f : (sedangSprint ? 1.07f : 0.98f);
+        _srcFootstep.pitch = Mathf.Clamp(basePitch + offsetKaki + UnityEngine.Random.Range(-0.045f, 0.045f), 0.80f, 1.25f);
 
-        float volDasar = sedangSprint ? 0.78f : 0.54f;
+        float volDasar = sedangJongkok ? 0.30f : (sedangSprint ? 0.78f : 0.54f);
         if (permukaan == JenisPermukaanPijakan.Air) volDasar *= 1.08f;
         _srcFootstep.PlayOneShot(klip, volDasar * GameSettings.SfxVolume);
     }
@@ -529,6 +553,14 @@ public class GameAudioManager : MonoBehaviour
         _srcAmbience.clip = klipAmbienceHutanLoop;
         _srcAmbience.volume = 0.42f * GameSettings.AmbienceVolume;
 
+        _srcBgMusic = BuatChildAudioSource("Audio_BackgroundMusic", true, 0f);
+        _srcBgMusic.ignoreListenerPause = true;
+        _srcBgMusic.priority = 32;
+        _srcBgMusic.clip = AmbilKlipMusikAktif();
+        _srcBgMusic.loop = HitungJumlahKlipMusik() <= 1;
+        _srcBgMusic.volume = 0f;
+        _faktorFadeInMusik = 0f;
+
         for (int i = 0; i < JumlahEmitterApi3D; i++)
         {
             AudioSource em = BuatChildAudioSource($"Audio_Fire3DEmitter_{i + 1}", true, 1f);
@@ -560,6 +592,222 @@ public class GameAudioManager : MonoBehaviour
     private void TerapkanPerubahanVolume()
     {
         GameSettings.TerapkanKeAudioListener();
+
+        if (_srcBgMusic != null)
+        {
+            float musicVol = GameSettings.MusicVolume;
+            if (musicVol > 0.001f)
+            {
+                // Saat pemain menggeser slider volume musik, langsung terdengar sesuai nyaringnya tanpa tertahan fade-in awal
+                _faktorFadeInMusik = 1f;
+                PastikanMusikLatarBerjalan();
+            }
+            _srcBgMusic.volume = Mathf.Clamp01(musicVol * _faktorFadeInMusik);
+        }
+    }
+
+    // =========================================================================
+    // INTERNAL: PEMUTAR MUSIK LATAR (MENU UTAMA & GAMEPLAY)
+    // =========================================================================
+
+    private void MuatKlipMusikLatarOtomatis()
+    {
+        List<AudioClip> terkumpul = new List<AudioClip>();
+
+        if (klipMusikLatar != null)
+        {
+            terkumpul.Add(klipMusikLatar);
+        }
+
+        if (daftarMusikLatar != null)
+        {
+            for (int i = 0; i < daftarMusikLatar.Length; i++)
+            {
+                AudioClip c = daftarMusikLatar[i];
+                if (c != null && !terkumpul.Contains(c))
+                {
+                    terkumpul.Add(c);
+                }
+            }
+        }
+
+        // Muat dari BgMusicRegistry di Resources (bekerja di Editor maupun Standalone Build)
+        BgMusicRegistry registry = Resources.Load<BgMusicRegistry>(NamaResourceBgMusicRegistry);
+        if (registry != null && registry.daftarKlipMusik != null)
+        {
+            for (int i = 0; i < registry.daftarKlipMusik.Length; i++)
+            {
+                AudioClip c = registry.daftarKlipMusik[i];
+                if (c != null && !terkumpul.Contains(c))
+                {
+                    terkumpul.Add(c);
+                }
+            }
+        }
+
+#if UNITY_EDITOR
+        // Fallback langsung dari folder Assets/Audio/BG Music saat Play di Unity Editor
+        if (terkumpul.Count == 0)
+        {
+            AudioClip klipDefault = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(PathDefaultBgMusic);
+            if (klipDefault != null)
+            {
+                terkumpul.Add(klipDefault);
+            }
+
+            if (UnityEditor.AssetDatabase.IsValidFolder(FolderBgMusicAsset))
+            {
+                string[] guids = UnityEditor.AssetDatabase.FindAssets("t:AudioClip", new[] { FolderBgMusicAsset });
+                for (int i = 0; i < guids.Length; i++)
+                {
+                    string assetPath = UnityEditor.AssetDatabase.GUIDToAssetPath(guids[i]);
+                    AudioClip c = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(assetPath);
+                    if (c != null && !terkumpul.Contains(c))
+                    {
+                        terkumpul.Add(c);
+                    }
+                }
+            }
+        }
+#endif
+
+        if (terkumpul.Count > 0)
+        {
+            daftarMusikLatar = terkumpul.ToArray();
+            if (klipMusikLatar == null)
+            {
+                klipMusikLatar = daftarMusikLatar[0];
+            }
+        }
+    }
+
+    private int HitungJumlahKlipMusik()
+    {
+        if (daftarMusikLatar != null && daftarMusikLatar.Length > 0) return daftarMusikLatar.Length;
+        return klipMusikLatar != null ? 1 : 0;
+    }
+
+    private AudioClip AmbilKlipMusikAktif()
+    {
+        if (daftarMusikLatar != null && daftarMusikLatar.Length > 0)
+        {
+            _indeksMusikSaatIni = Mathf.Clamp(_indeksMusikSaatIni, 0, daftarMusikLatar.Length - 1);
+            if (daftarMusikLatar[_indeksMusikSaatIni] != null)
+            {
+                return daftarMusikLatar[_indeksMusikSaatIni];
+            }
+        }
+        return klipMusikLatar;
+    }
+
+    public void PastikanMusikLatarBerjalan()
+    {
+        if (_srcBgMusic == null) return;
+
+        if (_srcBgMusic.clip == null)
+        {
+            MuatKlipMusikLatarOtomatis();
+            _srcBgMusic.clip = AmbilKlipMusikAktif();
+            _srcBgMusic.loop = HitungJumlahKlipMusik() <= 1;
+        }
+
+        if (_srcBgMusic.clip == null || GameSettings.MusicVolume <= 0.001f)
+            return;
+
+        if (_srcBgMusic.clip.loadState == AudioDataLoadState.Unloaded)
+        {
+            _srcBgMusic.clip.LoadAudioData();
+        }
+
+        if (_srcBgMusic.clip.loadState == AudioDataLoadState.Loading)
+            return;
+
+        if (!_srcBgMusic.isPlaying)
+        {
+            if (_musikDiPauseKarenaVolumeNol)
+            {
+                _musikDiPauseKarenaVolumeNol = false;
+                _srcBgMusic.UnPause();
+            }
+
+            if (!_srcBgMusic.isPlaying)
+            {
+                _srcBgMusic.Play();
+            }
+        }
+    }
+
+    private void PerbaruiMusikLatar(float unscaledDt, float musicVol)
+    {
+        if (_srcBgMusic == null) return;
+
+        if (_srcBgMusic.clip == null)
+        {
+            MuatKlipMusikLatarOtomatis();
+            _srcBgMusic.clip = AmbilKlipMusikAktif();
+            if (_srcBgMusic.clip == null) return;
+        }
+
+        int jumlahKlip = HitungJumlahKlipMusik();
+        _srcBgMusic.loop = jumlahKlip <= 1;
+
+        if (musicVol <= 0.001f)
+        {
+            _srcBgMusic.volume = 0f;
+            if (_srcBgMusic.isPlaying)
+            {
+                _srcBgMusic.Pause();
+                _musikDiPauseKarenaVolumeNol = true;
+            }
+            return;
+        }
+
+        if (!_srcBgMusic.isPlaying)
+        {
+            if (_srcBgMusic.clip.loadState == AudioDataLoadState.Unloaded)
+            {
+                _srcBgMusic.clip.LoadAudioData();
+                return;
+            }
+
+            if (_srcBgMusic.clip.loadState == AudioDataLoadState.Loading)
+            {
+                return;
+            }
+
+            if (_musikDiPauseKarenaVolumeNol)
+            {
+                _musikDiPauseKarenaVolumeNol = false;
+                _srcBgMusic.UnPause();
+            }
+
+            if (!_srcBgMusic.isPlaying)
+            {
+                // Bila terdapat lebih dari satu lagu di folder BG Music, lanjutkan ke lagu berikutnya setelah lagu selesai
+                if (jumlahKlip > 1 && _srcBgMusic.time <= 0.01f && _faktorFadeInMusik >= 0.99f)
+                {
+                    _indeksMusikSaatIni = (_indeksMusikSaatIni + 1) % jumlahKlip;
+                    _srcBgMusic.clip = AmbilKlipMusikAktif();
+                    if (_srcBgMusic.clip != null && _srcBgMusic.clip.loadState == AudioDataLoadState.Unloaded)
+                    {
+                        _srcBgMusic.clip.LoadAudioData();
+                        return;
+                    }
+                }
+
+                if (_srcBgMusic.clip != null && _srcBgMusic.clip.loadState == AudioDataLoadState.Loaded)
+                {
+                    _srcBgMusic.Play();
+                }
+            }
+        }
+
+        if (_faktorFadeInMusik < 1f)
+        {
+            _faktorFadeInMusik = Mathf.MoveTowards(_faktorFadeInMusik, 1f, 1.25f * unscaledDt);
+        }
+
+        _srcBgMusic.volume = Mathf.Clamp01(musicVol * _faktorFadeInMusik);
     }
 
     private void SaatAdaApiPohonPadam(int totalPadam, FlammableTree pohon)
