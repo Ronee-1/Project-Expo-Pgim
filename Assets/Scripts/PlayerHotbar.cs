@@ -103,6 +103,7 @@ public class PlayerHotbar : MonoBehaviour
 
     private PickupableItem _targetPickupTerdeteksi;
     private PeatFire _targetGambutTerdeteksi;
+    private ForestAnimalAI _targetBinatangTerdeteksi;
     private bool _sedangMenatapSumberAirEmber;
     private float _progresAnimasiCidukAir;
     private bool _sedangMencidukAir;
@@ -128,6 +129,7 @@ public class PlayerHotbar : MonoBehaviour
     public int IndexSlotAktif => indexSlotAktif;
     public PickupableItem TargetPickupSaatIni => _targetPickupTerdeteksi;
     public PeatFire TargetGambutSaatIni => _targetGambutTerdeteksi;
+    public ForestAnimalAI TargetBinatangSaatIni => _targetBinatangTerdeteksi;
     public bool SedangMenyemprotApar => _sedangMenyemprot;
     public bool SedangMenatapAirUntukEmber => _sedangMenatapSumberAirEmber;
     public bool BisaIsiAirEmberSaatIni
@@ -218,7 +220,7 @@ public class PlayerHotbar : MonoBehaviour
         PerbaruiAlatAktif();
         PerbaruiVisibilitasTangan();
 
-        if (!GameMenuController.IsGameplayActive)
+        if (!GameMenuController.IsGameplayActive || PlayerInventorySystem.IsInventoryOpen)
         {
             if (_sedangMenyemprot) HentikanSemprotanApar();
             return;
@@ -449,7 +451,7 @@ public class PlayerHotbar : MonoBehaviour
             ? JenisItemTangan.AlatUmum
             : pickup.jenisItem;
 
-        // Jika pemain sudah memiliki alat utama dengan jenis yang sama, jadikan isi ulang penuh agar slot tidak duplikat
+        // Jika pemain sudah memiliki alat utama dengan jenis yang sama (di Hotbar atau Tas), jadikan isi ulang penuh agar tidak duplikat
         if (jenisMasuk != JenisItemTangan.AlatUmum &&
             jenisMasuk != JenisItemTangan.Medkit &&
             jenisMasuk != JenisItemTangan.TabungOksigen)
@@ -474,6 +476,31 @@ public class PlayerHotbar : MonoBehaviour
                 );
                 return true;
             }
+
+            if (PlayerInventorySystem.Instance != null)
+            {
+                int tasSama = PlayerInventorySystem.Instance.CariIndexTasBerdasarkanJenis(jenisMasuk);
+                if (tasSama >= 0)
+                {
+                    SlotTanganData existingTas = PlayerInventorySystem.Instance.AmbilSlotTas(tasSama);
+                    if (existingTas != null)
+                    {
+                        if (existingTas.gunakanMuatan)
+                        {
+                            existingTas.muatan = existingTas.muatanMaks;
+                        }
+                        pickup.KonsumsiSebagaiIsiUlang();
+                        GameAudioManager.Instance?.MainkanAmbilItem();
+                        PlayerInventorySystem.Instance.SegarkanUISetelahPerubahan();
+                        PlayerHUD.Instance?.TampilkanNotifikasiCollectible(
+                            $"{existingTas.namaItem.ToUpperInvariant()} DIISI ULANG!",
+                            "Tersimpan di Tas Inventory — muatan penuh (100%)",
+                            existingTas.warnaIkon
+                        );
+                        return true;
+                    }
+                }
+            }
         }
 
         int targetIndex = -1;
@@ -494,7 +521,26 @@ public class PlayerHotbar : MonoBehaviour
         }
 
         if (targetIndex < 0)
+        {
+            if (PlayerInventorySystem.Instance != null && PlayerInventorySystem.Instance.TambahItemKeTas(pickup))
+            {
+                GameAudioManager.Instance?.MainkanAmbilItem();
+                PlayerHUD.Instance?.TampilkanNotifikasiCollectible(
+                    $"MASUK KE INVENTORY: {pickup.namaItem.ToUpperInvariant()}!",
+                    "Hotbar penuh — tekan [I] atau [Tab] untuk membuka Tas",
+                    pickup.warnaIkon
+                );
+                return true;
+            }
+
+            PlayerHUD.Instance?.TampilkanNotifikasiCollectible(
+                "INVENTORY & HOTBAR PENUH!",
+                "Jatuhkan item [G] atau atur slot di Inventory [I]",
+                new Color(1.0f, 0.45f, 0.25f, 1f),
+                2.5f
+            );
             return false;
+        }
 
         Transform mount = AmbilMountTangan();
         pickup.SetStatusDipegang(true, mount);
@@ -546,14 +592,36 @@ public class PlayerHotbar : MonoBehaviour
                 return muatanSaatIni <= 0.5f
                     ? $"Masuk ke Slot [{nomorSlot}]  •  Dekati air sungai & tekan [E] untuk Isi Air"
                     : $"Masuk ke Slot [{nomorSlot}]  •  Klik Kiri untuk menyiramkan air pemadam";
+            case JenisItemTangan.Medkit:
+                return $"Masuk ke Slot [{nomorSlot}]  •  Klik Kiri untuk memulihkan +45 Health";
+            case JenisItemTangan.TabungOksigen:
+                return $"Masuk ke Slot [{nomorSlot}]  •  Klik Kiri untuk isi +65 Oksigen & jernihkan pandangan";
             default:
                 return $"Tersimpan di Slot Tangan [{nomorSlot}]";
         }
     }
 
+    public Transform AmbilMountTanganPublik()
+    {
+        return AmbilMountTangan();
+    }
+
+    public void SinkronisasiSetelahPerubahanInventory()
+    {
+        HentikanSemprotanApar();
+        _sedangMengayunTool = false;
+        ResetPoseToolAktif();
+        SinkronisasiObjekDiTangan();
+        OnHotbarChanged?.Invoke();
+    }
+
     public bool JatuhkanItemSlotAktif()
     {
-        SlotTanganData slot = SlotAktif;
+        return JatuhkanDataSlotKeDunia(SlotAktif);
+    }
+
+    public bool JatuhkanDataSlotKeDunia(SlotTanganData slot)
+    {
         if (slot == null || slot.IsKosong || slot.toolBawaanPermanen)
             return false;
 
@@ -759,6 +827,7 @@ public class PlayerHotbar : MonoBehaviour
     {
         _targetPickupTerdeteksi = null;
         _targetGambutTerdeteksi = null;
+        _targetBinatangTerdeteksi = null;
         _sedangMenatapSumberAirEmber = false;
         if (_mainCamera == null) return;
 
@@ -767,6 +836,7 @@ public class PlayerHotbar : MonoBehaviour
         RaycastHit[] semuaHit = Physics.SphereCastAll(ray, 0.35f, jarakCek, layerRaycastAmbil, QueryTriggerInteraction.Collide);
         float jarakTerdekatPickup = float.MaxValue;
         float jarakTerdekatGambut = float.MaxValue;
+        float jarakTerdekatBinatang = float.MaxValue;
 
         for (int i = 0; i < semuaHit.Length; i++)
         {
@@ -782,6 +852,13 @@ public class PlayerHotbar : MonoBehaviour
                 {
                     jarakTerdekatPickup = d;
                     _targetPickupTerdeteksi = item;
+                }
+
+                ForestAnimalAI hewan = col.GetComponentInParent<ForestAnimalAI>();
+                if (hewan != null && !hewan.SudahDiselamatkan && d < jarakTerdekatBinatang)
+                {
+                    jarakTerdekatBinatang = d;
+                    _targetBinatangTerdeteksi = hewan;
                 }
             }
 
@@ -926,6 +1003,11 @@ public class PlayerHotbar : MonoBehaviour
             else if (BisaIsiAirEmberSaatIni)
             {
                 IsiAirKeEmberAktif();
+            }
+            else if (_targetBinatangTerdeteksi != null)
+            {
+                _targetBinatangTerdeteksi.Selamatkan();
+                _targetBinatangTerdeteksi = null;
             }
         }
         else if (tekanJatuh)
@@ -1080,19 +1162,7 @@ public class PlayerHotbar : MonoBehaviour
                     }
                     else if (_playerStats != null)
                     {
-                        if (slot.jenisItem == JenisItemTangan.Medkit)
-                        {
-                            _playerStats.PulihkanHealth(40f);
-                            GameAudioManager.Instance?.MainkanPakaiItem(JenisItemTangan.Medkit);
-                            KurangiAtauHabiskanItemKonsumabel(slot, 50f);
-                        }
-                        else if (slot.jenisItem == JenisItemTangan.TabungOksigen)
-                        {
-                            _playerStats.PulihkanOksigen(60f);
-                            _playerStats.PulihkanSprint(35f);
-                            GameAudioManager.Instance?.MainkanPakaiItem(JenisItemTangan.TabungOksigen);
-                            KurangiAtauHabiskanItemKonsumabel(slot, 50f);
-                        }
+                        GunakanItemKonsumabelPadaSlot(slot);
                     }
                 }
                 break;
@@ -1482,11 +1552,20 @@ public class PlayerHotbar : MonoBehaviour
 
         for (int i = 0; i < kena.Length; i++)
         {
-            // Jaring dapat langsung menangkap objek item yang terjangkau ke slot kosong
+            // Jaring dapat langsung menangkap objek item atau menyelamatkan hewan jinak di jangkauan
             PickupableItem item = kena[i].GetComponentInParent<PickupableItem>();
             if (item != null && !item.SedangDipegang)
             {
                 if (TambahItemKeSlotKosong(item))
+                {
+                    break;
+                }
+            }
+
+            ForestAnimalAI hewan = kena[i].GetComponentInParent<ForestAnimalAI>();
+            if (hewan != null && !hewan.SudahDiselamatkan)
+            {
+                if (hewan.Selamatkan())
                 {
                     break;
                 }
@@ -1649,16 +1728,64 @@ public class PlayerHotbar : MonoBehaviour
         _partikelAnginJaring.Emit(12);
     }
 
+    public bool GunakanItemKonsumabelPadaSlot(SlotTanganData slot)
+    {
+        if (slot == null || slot.IsKosong) return false;
+        ResolveReferences();
+        if (_playerStats == null) return false;
+
+        if (slot.jenisItem == JenisItemTangan.Medkit)
+        {
+            _playerStats.PulihkanHealth(45f);
+            GameAudioManager.Instance?.MainkanPakaiItem(JenisItemTangan.Medkit);
+            KurangiAtauHabiskanItemKonsumabel(slot, 50f);
+            PlayerHUD.Instance?.TampilkanNotifikasiCollectible(
+                "MEDKIT DIGUNAKAN!",
+                "Health pulih +45%",
+                new Color(0.95f, 0.34f, 0.36f, 1f),
+                2.2f
+            );
+            return true;
+        }
+        else if (slot.jenisItem == JenisItemTangan.TabungOksigen)
+        {
+            _playerStats.PulihkanOksigen(65f);
+            _playerStats.PulihkanSprint(35f);
+            _playerStats.RedakanEfekAsapSementara(8f);
+            GameAudioManager.Instance?.MainkanPakaiItem(JenisItemTangan.TabungOksigen);
+            KurangiAtauHabiskanItemKonsumabel(slot, 50f);
+            PlayerHUD.Instance?.TampilkanNotifikasiCollectible(
+                "OKSIGEN DIPAKAI!",
+                "+65 Oksigen & meredakan batuk / pandangan buram sementara",
+                new Color(0.28f, 0.86f, 0.98f, 1f),
+                2.4f
+            );
+            return true;
+        }
+
+        return false;
+    }
+
     private void KurangiAtauHabiskanItemKonsumabel(SlotTanganData slot, float jumlahPakai)
     {
         if (slot.gunakanMuatan)
         {
             slot.muatan = Mathf.Max(0f, slot.muatan - jumlahPakai);
-            if (slot.muatan <= 0.01f && slot.objekVisual == null)
+            if (slot.sumberPickup != null)
             {
+                slot.sumberPickup.muatanAwal = slot.muatan;
+            }
+            if (slot.muatan <= 0.01f)
+            {
+                if (slot.objekVisual != null)
+                {
+                    if (Application.isPlaying) Destroy(slot.objekVisual);
+                    else DestroyImmediate(slot.objekVisual);
+                }
                 slot.Kosongkan();
             }
         }
+        SinkronisasiObjekDiTangan();
         OnHotbarChanged?.Invoke();
     }
 

@@ -33,14 +33,17 @@ public class DayNightCycleSystem : MonoBehaviour
         Instance = null;
     }
 
+    private const int VersiTuningDurasiTerbaru = 1;
+
     [Header("Konfigurasi Waktu & Durasi Siklus")]
     [Tooltip("Jam mulai di awal sesi permainan (4.75 = pukul 04:45 Subuh).")]
     [Range(0f, 23.99f)]
     [SerializeField] private float jamMulai = 4.75f;
 
-    [Tooltip("Durasi nyata (detik) untuk 1 putaran penuh 24 jam (300 detik = ~3 menit dari Subuh menuju Malam).")]
+    [Tooltip("Durasi nyata (detik) untuk 1 putaran penuh 24 jam Pagi -> Malam -> Pagi (960 detik = 16 menit).")]
     [Min(30f)]
-    [SerializeField] private float durasiSatuHariDetik = 300f;
+    [SerializeField] private float durasiSatuHariDetik = 960f;
+    [SerializeField, HideInInspector] private int _versiTuningDurasi = 0;
 
     [Tooltip("Jika aktif, waktu berhenti berjalan setelah mencapai larut malam (23:30). Jika nonaktif, siklus terus berputar 24 jam.")]
     [SerializeField] private bool berhentiDiLarutMalam = false;
@@ -294,8 +297,27 @@ public class DayNightCycleSystem : MonoBehaviour
         return Instance;
     }
 
+    private void OnValidate()
+    {
+        TerapkanMigrasiDurasiJikaPerlu();
+    }
+
+    private void TerapkanMigrasiDurasiJikaPerlu()
+    {
+        if (_versiTuningDurasi >= VersiTuningDurasiTerbaru)
+            return;
+
+        if (durasiSatuHariDetik <= 360f)
+        {
+            durasiSatuHariDetik = 960f;
+        }
+        berhentiDiLarutMalam = false;
+        _versiTuningDurasi = VersiTuningDurasiTerbaru;
+    }
+
     private void Awake()
     {
+        TerapkanMigrasiDurasiJikaPerlu();
         if (Instance != null && Instance != this)
         {
             Destroy(gameObject);
@@ -330,6 +352,7 @@ public class DayNightCycleSystem : MonoBehaviour
 
     public void ResetSiklusKeSubuh()
     {
+        TerapkanMigrasiDurasiJikaPerlu();
         _jamSaatIni = Mathf.Repeat(jamMulai, 24f);
         _hariKe = 1;
         SiapkanReferensiCahayaDanSkybox();

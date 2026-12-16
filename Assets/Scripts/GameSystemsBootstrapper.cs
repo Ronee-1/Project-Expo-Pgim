@@ -98,7 +98,14 @@ public static class GameSystemsBootstrapper
             stats.ResetSemuaStats();
         }
 
-        // 2. Pastikan TerrainFirebreakSystem & PlayerHotbar aktif (mulai dengan Tangan Kosong untuk mode Collectible)
+        // 1b. Pastikan efek batuk & pandangan buram dekat api aktif & ter-reset bersih
+        FireSmokeHazardEffects hazardFx = FireSmokeHazardEffects.PastikanTersedia(playerObj);
+        if (hazardFx != null)
+        {
+            hazardFx.ResetEfek();
+        }
+
+        // 2. Pastikan TerrainFirebreakSystem, PlayerHotbar, & PlayerInventorySystem aktif
         TerrainFirebreakSystem firebreakSys = TerrainFirebreakSystem.PastikanTersedia(playerObj);
         if (firebreakSys != null)
         {
@@ -111,6 +118,12 @@ public static class GameSystemsBootstrapper
             hotbar = playerObj.AddComponent<PlayerHotbar>();
         }
         hotbar.ResetHotbarKosongAwal();
+
+        PlayerInventorySystem inventorySys = PlayerInventorySystem.PastikanTersedia();
+        if (inventorySys != null)
+        {
+            inventorySys.ResetInventorySesiBaru();
+        }
 
         // 3. Pastikan bangunan, menara air, & pepohonan memiliki collider fisik sebelum spawn api maupun collectibles
         WorldCollectibleSpawner.PastikanColliderFisikObjekMap();
@@ -152,6 +165,9 @@ public static class GameSystemsBootstrapper
         {
             mapSys.ResetSesiPeta();
         }
+
+        // Spawn satwa hutan (Rusa, Kelinci, Rubah, & Burung) pada posisi aman di daratan & langit
+        ForestWildlifeSpawner.SpawnSemuaBinatangDiMap();
 
         // 5. Pastikan HUD aktif & tersinkronisasi
         PlayerHUD hud = UnityEngine.Object.FindAnyObjectByType<PlayerHUD>();

@@ -124,6 +124,11 @@ public static class GameSystemsSetupEditor
             {
                 Undo.AddComponent<TerrainFirebreakSystem>(playerObj);
             }
+
+            if (playerObj.GetComponent<FireSmokeHazardEffects>() == null)
+            {
+                Undo.AddComponent<FireSmokeHazardEffects>(playerObj);
+            }
         }
         else
         {

@@ -25,6 +25,10 @@ public static class ProceduralHandToolsBuilder
                 return BuatModelEmberAir(parent);
             case JenisItemTangan.Peta:
                 return BuatModelPeta(parent);
+            case JenisItemTangan.Medkit:
+                return BuatModelMedkit(parent);
+            case JenisItemTangan.TabungOksigen:
+                return BuatModelTabungOksigen(parent);
             default:
                 return null;
         }
@@ -538,6 +542,90 @@ public static class ProceduralHandToolsBuilder
         if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
         if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.05f);
         return mat;
+    }
+
+    // =========================================================================
+    // 6. MODEL 3D MEDKIT & TABUNG OKSIGEN (ITEM SUPPLAI)
+    // =========================================================================
+
+    private static GameObject BuatModelMedkit(Transform parent)
+    {
+        GameObject root = new GameObject("Tool3D_Medkit");
+        if (parent != null) root.transform.SetParent(parent, false);
+        root.transform.localPosition = new Vector3(0.03f, -0.09f, 0.14f);
+        root.transform.localRotation = Quaternion.Euler(8f, -18f, 4f);
+        root.transform.localScale = Vector3.one;
+
+        FlatMeshBuilder b = new FlatMeshBuilder(3);
+        const int SUB_PUTIH = 0;
+        const int SUB_MERAH = 1;
+        const int SUB_HITAM = 2;
+
+        // Kotak utama medkit
+        b.TambahBalokTerarah(new Vector3(0f, -0.09f, 0f), new Vector3(0f, 0.09f, 0f), 0.24f, 0.12f, SUB_PUTIH);
+        // Pegangan atas
+        b.TambahBalokTerarah(new Vector3(-0.055f, 0.09f, 0f), new Vector3(-0.055f, 0.128f, 0f), 0.022f, 0.024f, SUB_HITAM);
+        b.TambahBalokTerarah(new Vector3(0.055f, 0.09f, 0f), new Vector3(0.055f, 0.128f, 0f), 0.022f, 0.024f, SUB_HITAM);
+        b.TambahBalokTerarah(new Vector3(-0.065f, 0.122f, 0f), new Vector3(0.065f, 0.122f, 0f), 0.026f, 0.022f, SUB_HITAM);
+
+        // Palang merah di sisi depan & belakang
+        b.TambahBalokTerarah(new Vector3(0f, -0.052f, 0.063f), new Vector3(0f, 0.052f, 0.063f), 0.034f, 0.012f, SUB_MERAH);
+        b.TambahBalokTerarah(new Vector3(-0.052f, 0f, 0.063f), new Vector3(0.052f, 0f, 0.063f), 0.034f, 0.012f, SUB_MERAH);
+        b.TambahBalokTerarah(new Vector3(0f, -0.052f, -0.063f), new Vector3(0f, 0.052f, -0.063f), 0.034f, 0.012f, SUB_MERAH);
+        b.TambahBalokTerarah(new Vector3(-0.052f, 0f, -0.063f), new Vector3(0.052f, 0f, -0.063f), 0.034f, 0.012f, SUB_MERAH);
+
+        PasangKomponenMesh(
+            root,
+            b.Bangun("Mesh_Tool_Medkit"),
+            new Material[]
+            {
+                BuatMat("Mat_MedkitPutih", new Color(0.95f, 0.96f, 0.98f, 1f), 0.28f),
+                BuatMat("Mat_MedkitMerah", new Color(0.90f, 0.16f, 0.18f, 1f), 0.30f),
+                BuatMat("Mat_MedkitHitam", new Color(0.16f, 0.18f, 0.22f, 1f), 0.22f)
+            }
+        );
+        return root;
+    }
+
+    private static GameObject BuatModelTabungOksigen(Transform parent)
+    {
+        GameObject root = new GameObject("Tool3D_TabungOksigen");
+        if (parent != null) root.transform.SetParent(parent, false);
+        root.transform.localPosition = new Vector3(0.03f, -0.10f, 0.14f);
+        root.transform.localRotation = Quaternion.Euler(10f, -10f, 0f);
+        root.transform.localScale = Vector3.one;
+
+        FlatMeshBuilder b = new FlatMeshBuilder(3);
+        const int SUB_BIRU = 0;
+        const int SUB_PERAK = 1;
+        const int SUB_HITAM = 2;
+
+        Vector3[] rBot = BuatCincin(new Vector3(0f, -0.16f, 0f), 0.055f, 10);
+        Vector3[] rMid = BuatCincin(new Vector3(0f, 0.09f, 0f), 0.055f, 10);
+        Vector3[] rBah = BuatCincin(new Vector3(0f, 0.14f, 0f), 0.040f, 10);
+        Vector3[] rTop = BuatCincin(new Vector3(0f, 0.165f, 0f), 0.018f, 10);
+
+        b.TambahTutup(rBot, Vector3.down, SUB_BIRU);
+        b.TambahSabuk(rBot, rMid, SUB_BIRU);
+        b.TambahSabuk(rMid, rBah, SUB_BIRU);
+        b.TambahSabuk(rBah, rTop, SUB_BIRU);
+        b.TambahTutup(rTop, Vector3.up, SUB_BIRU);
+
+        // Katup & regulator perak di puncak tabung
+        b.TambahPipaSegmen(new Vector3(0f, 0.165f, 0f), new Vector3(0f, 0.22f, 0f), 0.017f, 0.017f, 8, SUB_PERAK);
+        b.TambahPipaSegmen(new Vector3(0f, 0.20f, 0f), new Vector3(0.032f, 0.20f, 0.015f), 0.012f, 0.014f, 6, SUB_HITAM);
+
+        PasangKomponenMesh(
+            root,
+            b.Bangun("Mesh_Tool_TabungOksigen"),
+            new Material[]
+            {
+                BuatMat("Mat_OksigenBiru", new Color(0.16f, 0.68f, 0.94f, 1f), 0.45f),
+                BuatMat("Mat_OksigenPerak", new Color(0.80f, 0.84f, 0.88f, 1f), 0.62f),
+                BuatMat("Mat_OksigenHitam", new Color(0.14f, 0.16f, 0.19f, 1f), 0.25f)
+            }
+        );
+        return root;
     }
 
     private static Material BuatMatUnlitWarna(string nama, Color warna)

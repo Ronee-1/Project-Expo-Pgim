@@ -94,7 +94,8 @@ public class GameAudioManager : MonoBehaviour
     private int _indeksFootstepTerakhir = -1;
 
     private float _waktuPreviewSliderTerakhir = -99f;
-    private float _timerBatukAsap;
+    private float _timerBatukSusulan;
+    private float _intensitasBatukSusulan;
     private float _timerDetakJantung;
     private float _timerDesisPanasTubuh;
     private bool _sebelumnyaLelahSprint;
@@ -185,6 +186,7 @@ public class GameAudioManager : MonoBehaviour
         PeatFire.OnGambutTerbukaGlobal += SaatGambutTerbuka;
         _campfireTransform = null;
         _sebelumnyaLelahSprint = false;
+        _timerBatukSusulan = 0f;
         SetSemprotanAparAktif(false, false);
         PastikanMusikLatarBerjalan();
     }
@@ -460,6 +462,33 @@ public class GameAudioManager : MonoBehaviour
 
         _srcSfxPemain.pitch = 1.0f;
         _srcSfxPemain.PlayOneShot(klip, 0.80f * GameSettings.SfxVolume);
+    }
+
+    public void MainkanBatukAsap(float intensitas = 0.7f)
+    {
+        if (_srcSfxPemain == null || klipBatukAsap == null || Time.timeScale <= 0.0001f) return;
+        float sfxVol = GameSettings.SfxVolume;
+        if (sfxVol <= 0.001f) return;
+
+        float bobot = Mathf.Clamp01(intensitas);
+        _srcSfxPemain.pitch = UnityEngine.Random.Range(0.90f, 1.06f);
+        _srcSfxPemain.PlayOneShot(klipBatukAsap, Mathf.Lerp(0.68f, 0.98f, bobot) * sfxVol);
+
+        if (bobot >= 0.58f)
+        {
+            _timerBatukSusulan = UnityEngine.Random.Range(0.24f, 0.34f);
+            _intensitasBatukSusulan = bobot * 0.76f;
+        }
+    }
+
+    public void MainkanSentuhApi()
+    {
+        if (_srcSfxPemain == null || Time.timeScale <= 0.0001f) return;
+        float sfxVol = GameSettings.SfxVolume;
+        if (sfxVol <= 0.001f || klipDesisApi == null) return;
+
+        _srcSfxPemain.pitch = UnityEngine.Random.Range(1.06f, 1.18f);
+        _srcSfxPemain.PlayOneShot(klipDesisApi, 0.78f * sfxVol);
     }
 
     public void MainkanUiHover()
@@ -958,20 +987,15 @@ public class GameAudioManager : MonoBehaviour
         }
         _sebelumnyaLelahSprint = lelahSekarang;
 
-        // 2. Suara batuk saat berada di kepulan asap pekat atau oksigen rendah
-        if (stats.SedangTerpaparAsap || stats.RasioOksigen < 0.25f)
+        // 2. Suara batuk susulan yang tersinkron dengan siklus batuk di PlayerStats
+        if (_timerBatukSusulan > 0f)
         {
-            _timerBatukAsap -= dt;
-            if (_timerBatukAsap <= 0f && klipBatukAsap != null)
+            _timerBatukSusulan -= dt;
+            if (_timerBatukSusulan <= 0f && klipBatukAsap != null)
             {
-                _timerBatukAsap = Mathf.Lerp(5.2f, 2.8f, stats.IntensitasPaparanAsap);
-                _srcSfxPemain.pitch = UnityEngine.Random.Range(0.93f, 1.06f);
-                _srcSfxPemain.PlayOneShot(klipBatukAsap, 0.58f * sfxVol);
+                _srcSfxPemain.pitch = UnityEngine.Random.Range(0.86f, 0.98f);
+                _srcSfxPemain.PlayOneShot(klipBatukAsap, Mathf.Lerp(0.55f, 0.85f, _intensitasBatukSusulan) * sfxVol);
             }
-        }
-        else
-        {
-            _timerBatukAsap = Mathf.Min(_timerBatukAsap, 1.1f);
         }
 
         // 3. Desis panas api saat berdiri terlalu dekat kobaran api

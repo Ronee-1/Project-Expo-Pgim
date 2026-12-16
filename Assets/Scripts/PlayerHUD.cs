@@ -112,6 +112,7 @@ public class PlayerHUD : MonoBehaviour
     private GameObject _panelPromptAmbil;
     private Text _teksPromptAmbil;
     private Image _vignetteBahaya;
+    private Image _overlayBuramAsap;
 
     // UI Counter Api Dipadamkan (Sisi Kanan Layar)
     private RectTransform _rectPanelCounterKanan;
@@ -387,7 +388,7 @@ public class PlayerHUD : MonoBehaviour
         rt.anchorMax = new Vector2(0f, 1f);
         rt.pivot = new Vector2(0f, 1f);
         rt.anchoredPosition = new Vector2(28f, -26f);
-        rt.sizeDelta = new Vector2(236f, 36f);
+        rt.sizeDelta = new Vector2(318f, 36f);
 
         Image bg = pillObj.AddComponent<Image>();
         bg.sprite = _spriteKotakBulat;
@@ -406,7 +407,7 @@ public class PlayerHUD : MonoBehaviour
         Text txt = BuatTeks(
             pillObj.transform,
             "LabelPauseHint",
-            "[ESC]  Pause & Settings",
+            "[ESC] Pause  •  [I] / [Tab] Inventory",
             13,
             FontStyle.Bold,
             TextAnchor.MiddleCenter,
@@ -579,6 +580,12 @@ public class PlayerHUD : MonoBehaviour
 
     private void BangunVignetteLayar()
     {
+        GameObject blurObj = BuatUIObject("HazardBlurHaze", transform);
+        SetStretchPenuh(blurObj.GetComponent<RectTransform>());
+        _overlayBuramAsap = blurObj.AddComponent<Image>();
+        _overlayBuramAsap.color = new Color(0.28f, 0.22f, 0.17f, 0f);
+        _overlayBuramAsap.raycastTarget = false;
+
         GameObject vigObj = BuatUIObject("HazardVignette", transform);
         SetStretchPenuh(vigObj.GetComponent<RectTransform>());
 
@@ -1310,14 +1317,33 @@ public class PlayerHUD : MonoBehaviour
             }
             else
             {
-                // 1. Terkena panas kobaran api atau bahaya air sungai
-                if (playerStats.SedangTerkenaPanasApi)
+                // 1. Terkena panas kobaran api, batuk asap, pandangan buram, atau bahaya air sungai
+                if (playerStats.SedangTerkenaPanasApi || playerStats.BaruSajaSentuhApi)
                 {
                     _daftarStatusAktif.Add(new InfoStatusAktif
                     {
-                        judul = "KEPANASAN API!",
-                        subjudul = "Menjauh dari kobaran api pohon!",
-                        warnaAksen = new Color(1.0f, 0.26f, 0.12f, 1f)
+                        judul = "TERBAKAR API! (-25% HP)",
+                        subjudul = "Menjauh dari kobaran api!",
+                        warnaAksen = new Color(1.0f, 0.24f, 0.12f, 1f)
+                    });
+                }
+
+                if (playerStats.BaruSajaBatuk)
+                {
+                    _daftarStatusAktif.Add(new InfoStatusAktif
+                    {
+                        judul = "TERBATUK ASAP API!",
+                        subjudul = "Terlalu dekat api — pandangan buram & napas terganggu",
+                        warnaAksen = new Color(1.0f, 0.56f, 0.16f, 1f)
+                    });
+                }
+                else if (!playerStats.SedangTerkenaPanasApi && playerStats.IntensitasPandanganBuram > 0.35f)
+                {
+                    _daftarStatusAktif.Add(new InfoStatusAktif
+                    {
+                        judul = "PANDANGAN BURAM!",
+                        subjudul = "Hawa panas & asap api mengganggu penglihatan",
+                        warnaAksen = new Color(0.98f, 0.72f, 0.24f, 1f)
                     });
                 }
 
@@ -1612,6 +1638,10 @@ public class PlayerHUD : MonoBehaviour
                 return slot.toolBawaanPermanen ? "Klik Kiri: Ayunkan Jaring" : "Klik Kiri: Ayunkan Jaring  •  [G] Jatuhkan";
             case JenisItemTangan.Peta:
                 return slot.toolBawaanPermanen ? "Klik Kiri / [M]: Buka Peta Wilayah" : "Klik Kiri / [M]: Buka Peta  •  [G] Jatuhkan";
+            case JenisItemTangan.Medkit:
+                return "Klik Kiri: Pulihkan +45% Health  •  [I] Inventory  •  [G] Jatuhkan";
+            case JenisItemTangan.TabungOksigen:
+                return "Klik Kiri: Isi +65% Oksigen & Jernihkan Pandangan  •  [G] Jatuhkan";
             default:
                 return slot.toolBawaanPermanen ? "Klik Kiri: Pakai" : "Klik Kiri: Pakai  •  [G] Jatuhkan";
         }
@@ -1744,6 +1774,28 @@ public class PlayerHUD : MonoBehaviour
             return;
         }
 
+        ForestAnimalAI binatang = playerHotbar != null ? playerHotbar.TargetBinatangSaatIni : null;
+        if (binatang != null && !binatang.SudahDiselamatkan)
+        {
+            if (!_panelPromptAmbil.activeSelf) _panelPromptAmbil.SetActive(true);
+            string labelHewan;
+            Color warnaHewan;
+            if (binatang.BisaDiselamatkan)
+            {
+                labelHewan = $"[E] Selamatkan {binatang.namaTampil}  •  (atau gunakan Jaring)";
+                warnaHewan = new Color(0.24f, 0.94f, 0.56f, 1f);
+            }
+            else
+            {
+                labelHewan = $"HEWAN BUAS ({binatang.namaTampil}) — TIDAK BISA DISELAMATKAN!";
+                warnaHewan = new Color(1.0f, 0.30f, 0.38f, 1f);
+            }
+
+            if (_teksPromptAmbil.text != labelHewan) _teksPromptAmbil.text = labelHewan;
+            _teksPromptAmbil.color = warnaHewan;
+            return;
+        }
+
         if (_panelPromptAmbil.activeSelf)
         {
             _panelPromptAmbil.SetActive(false);
@@ -1752,26 +1804,42 @@ public class PlayerHUD : MonoBehaviour
 
     private void PerbaruiVignetteBahaya(float dt)
     {
-        if (_vignetteBahaya == null || playerStats == null) return;
+        if (playerStats == null) return;
+
+        float buram = playerStats.IntensitasPandanganBuram;
+        float batuk = playerStats.IntensitasBatukSaatIni;
+
+        if (_overlayBuramAsap != null)
+        {
+            Color targetHaze = new Color(0.24f, 0.19f, 0.15f, Mathf.Clamp01(buram * 0.26f + batuk * 0.10f));
+            _overlayBuramAsap.color = Color.Lerp(_overlayBuramAsap.color, targetHaze, 1f - Mathf.Exp(-8f * dt));
+        }
+
+        if (_vignetteBahaya == null) return;
 
         Color targetWarna = new Color(0f, 0f, 0f, 0f);
-        if (playerStats.SedangTerkenaPanasApi)
+        if (playerStats.BaruSajaSentuhApi)
+        {
+            float p = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 10f);
+            targetWarna = new Color(0.92f, 0.16f, 0.04f, Mathf.Lerp(0.30f, 0.56f, p));
+        }
+        else if (playerStats.SedangTerkenaPanasApi)
         {
             float p = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 6f);
-            targetWarna = new Color(0.85f, 0.18f, 0.04f, Mathf.Lerp(0.22f, 0.38f, p));
+            targetWarna = new Color(0.85f, 0.18f, 0.04f, Mathf.Lerp(0.24f, 0.42f, p) + batuk * 0.10f);
         }
         else if (WaterHazard.SedangTerkenaBahayaAir)
         {
             float p = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 5.2f);
             targetWarna = new Color(0.08f, 0.42f, 0.55f, Mathf.Lerp(0.18f, 0.34f, p));
         }
-        else if (playerStats.SedangTerpaparAsap)
+        else if (buram > 0.05f || playerStats.SedangTerpaparAsap)
         {
-            float a = Mathf.Clamp01(playerStats.IntensitasPaparanAsap) * 0.35f;
-            targetWarna = new Color(0.06f, 0.07f, 0.09f, a);
+            float a = Mathf.Clamp01(Mathf.Max(playerStats.IntensitasPaparanAsap, buram) * 0.38f + batuk * 0.14f);
+            targetWarna = Color.Lerp(new Color(0.08f, 0.08f, 0.09f, a), new Color(0.42f, 0.16f, 0.06f, a), playerStats.IntensitasDekatApi * 0.65f);
         }
 
-        _vignetteBahaya.color = Color.Lerp(_vignetteBahaya.color, targetWarna, 1f - Mathf.Exp(-6f * dt));
+        _vignetteBahaya.color = Color.Lerp(_vignetteBahaya.color, targetWarna, 1f - Mathf.Exp(-7f * dt));
     }
 
     // =========================================================================
@@ -1859,6 +1927,11 @@ public class PlayerHUD : MonoBehaviour
         }
 
         return DaftarkanSprite(tex, Vector4.zero);
+    }
+
+    public Sprite AmbilSpriteIkonItem(JenisItemTangan jenis)
+    {
+        return AmbilSpriteIkonBerdasarkanJenis(jenis);
     }
 
     private Sprite AmbilSpriteIkonBerdasarkanJenis(JenisItemTangan jenis)

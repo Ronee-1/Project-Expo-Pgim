@@ -185,8 +185,8 @@ public class WorldMapSystem : MonoBehaviour
             return;
         }
 
-        // Pintasan tombol [M] untuk membuka/menutup tampilan peta selama pemain membawa item Peta di Hotbar
-        if (BacaInputTombolPetaM())
+        // Pintasan tombol [M] untuk membuka/menutup tampilan peta selama pemain membawa item Peta di Hotbar atau Tas
+        if (!PlayerInventorySystem.IsInventoryOpen && BacaInputTombolPetaM())
         {
             if (_petaTerbuka)
             {
@@ -1189,15 +1189,24 @@ public class WorldMapSystem : MonoBehaviour
 
     private bool PemainMemilikiItemPeta()
     {
-        if (_playerHotbar == null) return false;
-        for (int i = 0; i < PlayerHotbar.JumlahSlotTangan; i++)
+        if (_playerHotbar != null)
         {
-            PlayerHotbar.SlotTanganData slot = _playerHotbar.AmbilSlot(i);
-            if (slot != null && !slot.IsKosong && slot.jenisItem == JenisItemTangan.Peta)
+            for (int i = 0; i < PlayerHotbar.JumlahSlotTangan; i++)
             {
-                return true;
+                PlayerHotbar.SlotTanganData slot = _playerHotbar.AmbilSlot(i);
+                if (slot != null && !slot.IsKosong && slot.jenisItem == JenisItemTangan.Peta)
+                {
+                    return true;
+                }
             }
         }
+
+        if (PlayerInventorySystem.Instance != null &&
+            PlayerInventorySystem.Instance.CariIndexTasBerdasarkanJenis(JenisItemTangan.Peta) >= 0)
+        {
+            return true;
+        }
+
         return false;
     }
 

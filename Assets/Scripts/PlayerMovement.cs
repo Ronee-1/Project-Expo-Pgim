@@ -477,7 +477,7 @@ public class PlayerMovement : MonoBehaviour
     {
         if (controller == null || !controller.enabled) return;
 
-        if (!GameMenuController.IsGameplayActive)
+        if (!GameMenuController.IsGameplayActive || PlayerInventorySystem.IsInventoryOpen)
         {
             isMoving = false;
             isSprinting = false;

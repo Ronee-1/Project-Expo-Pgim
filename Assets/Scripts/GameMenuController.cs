@@ -48,7 +48,14 @@ public class GameMenuController : MonoBehaviour
 
     /// <summary>True bila pemain diizinkan menembakkan APAR / mengayunkan alat (mencegah klik tombol UI bocor ke aksi klik kiri).</summary>
     public static bool BolehGunakanAlatTangan =>
-        IsGameplayActive && (Instance == null || Instance._timerBlokirKlikAlat <= 0f);
+        IsGameplayActive &&
+        !PlayerInventorySystem.IsInventoryOpen &&
+        (Instance == null || Instance._timerBlokirKlikAlat <= 0f);
+
+    public void BlokirKlikAlatSementara(float durasiDetik = 0.20f)
+    {
+        _timerBlokirKlikAlat = Mathf.Max(_timerBlokirKlikAlat, durasiDetik);
+    }
 
     public StatusLayarMenu StatusSaatIni => _status;
 
@@ -227,6 +234,14 @@ public class GameMenuController : MonoBehaviour
         switch (_status)
         {
             case StatusLayarMenu.SedangBermain:
+                if (PlayerInventorySystem.IsInventoryOpen)
+                {
+                    if (tekanEsc)
+                    {
+                        PlayerInventorySystem.Instance.TutupInventory(true);
+                    }
+                    return;
+                }
                 BukaPauseMenu();
                 break;
 
@@ -263,6 +278,7 @@ public class GameMenuController : MonoBehaviour
         }
         FlammableTree.ResetCounterApiDipadamkan();
         PeatFire.ResetCounterApiGambutDipadamkan();
+        ForestAnimalAI.ResetCounterHewanDiselamatkan();
 
         SetStatusMenu(StatusLayarMenu.SedangBermain, false);
     }
@@ -420,6 +436,7 @@ public class GameMenuController : MonoBehaviour
             {
                 PlayerHotbar.Instance.HentikanAksiSaatMenuTerbuka();
             }
+            PlayerInventorySystem.Instance?.TutupInventory(false);
 
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
@@ -713,7 +730,7 @@ public class GameMenuController : MonoBehaviour
         AturPosisiBarisAtas(catatanBawah.GetComponent<RectTransform>(), -560f, 26f, 28f);
 
         // Kartu Panduan Kontrol di Sisi Kanan (Bisa Di-toggle)
-        _panelPanduanKontrol = BuatKartuUtama(_panelStartMenu.transform, "Card_PanduanKontrol", new Vector2(545f, 478f));
+        _panelPanduanKontrol = BuatKartuUtama(_panelStartMenu.transform, "Card_PanduanKontrol", new Vector2(545f, 506f));
         RectTransform rtKontrol = _panelPanduanKontrol.GetComponent<RectTransform>();
         rtKontrol.anchorMin = new Vector2(0.5f, 0.5f);
         rtKontrol.anchorMax = new Vector2(0.5f, 0.5f);
@@ -739,6 +756,7 @@ public class GameMenuController : MonoBehaviour
             "<b>[Space]</b>              Melompat\n" +
             "<b>[Mouse]</b>             Arah pandang kamera FPP\n" +
             "<b>[1 - 5 / Scroll]</b>   Pilih slot alat di Hotbar\n" +
+            "<b>[I / Tab]</b>            Buka / tutup Inventory (Tas & Hotbar)\n" +
             "<b>[Klik Kiri / M]</b>    Pakai alat aktif  /  Buka Peta (jika sudah diambil)\n" +
             "<b>[E]  &  [G]</b>          Ambil collectible alat di map  /  Jatuhkan item\n" +
             "<b>[ESC] / [P]</b>         Buka Pause Menu & Pengaturan";
@@ -754,13 +772,13 @@ public class GameMenuController : MonoBehaviour
         );
         teksKontrol.supportRichText = true;
         teksKontrol.lineSpacing = 1.40f;
-        AturPosisiBarisAtas(teksKontrol.GetComponent<RectTransform>(), -90f, 294f, 34f);
+        AturPosisiBarisAtas(teksKontrol.GetComponent<RectTransform>(), -90f, 322f, 34f);
 
         BuatTombolMenu(
             _panelPanduanKontrol.transform,
             "Btn_TutupKontrol",
             "TUTUP PANDUAN",
-            new Vector2(0f, -400f),
+            new Vector2(0f, -428f),
             new Vector2(472f, 46f),
             false,
             false,

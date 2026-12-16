@@ -67,7 +67,25 @@ public class PlayerStats : MonoBehaviour
     [Tooltip("Damage maksimum per detik saat berdiri tepat di dalam kobaran api.")]
     [SerializeField] private float damageApiMaksPerDetik = 18f;
 
+    [Header("Efek Batuk & Pandangan Buram Dekat Api")]
+    [Tooltip("Radius horizontal di sekitar kobaran api yang membuat pandangan buram & memicu batuk.")]
+    [SerializeField] private float radiusEfekDekatApi = 11.5f;
+    [SerializeField] private float kecepatanNaikBuram = 2.2f;
+    [SerializeField] private float kecepatanPulihBuram = 1.35f;
+
+    [Header("Sentuhan Langsung Api (-25% HP)")]
+    [Range(0.05f, 1f)]
+    [Tooltip("Persentase HP maksimum yang berkurang setiap kali pemain menyentuh api (0.25 = 25%).")]
+    [SerializeField] private float persenDamageSentuhApi = 0.25f;
+    [Tooltip("Jeda (detik) antar damage sentuhan api agar bar HP berkurang tegas 25% per sentuhan.")]
+    [SerializeField] private float jedaSentuhApiDetik = 1.25f;
+    [SerializeField] private float radiusSentuhApiPohon = 2.55f;
+    [SerializeField] private float radiusSentuhApiGambut = 2.25f;
+    [SerializeField] private float radiusSentuhApiUnggun = 1.45f;
+
     public event Action OnStatsChanged;
+    public event Action<float> OnPemainBatuk;
+    public event Action<float> OnSentuhApi;
 
     private float _waktuTerakhirDamage = -999f;
     private float _waktuTerakhirKurasOksigen = -999f;
@@ -80,6 +98,20 @@ public class PlayerStats : MonoBehaviour
     private bool _sedangTerpaparAsap;
     private bool _sedangTerbakarPanas;
     private float _intensitasPaparanAsap;
+    private float _intensitasDekatApi;
+    private float _buramDasar;
+    private float _intensitasPandanganBuram;
+    private float _timerBatukBerikutnya = 0.9f;
+    private float _timerDurasiBatuk;
+    private float _intensitasBatukSaatIni;
+    private float _kekuatanBatukAktif;
+    private float _waktuTerakhirBatuk = -999f;
+    private bool _sebelumnyaDalamZonaBatuk;
+    private float _timerRedaEfekAsap;
+    private float _waktuTerakhirSentuhApi = -999f;
+    private bool _sedangMenyentuhApi;
+    private Transform _campfireTransform;
+    private float _timerCariCampfire;
 
     // Properti Publik Read-Only untuk HUD & Sistem Lain
     public float Health => health;
@@ -100,6 +132,15 @@ public class PlayerStats : MonoBehaviour
     public bool SedangTerpaparAsap => _sedangTerpaparAsap;
     public bool SedangTerkenaPanasApi => _sedangTerbakarPanas;
     public float IntensitasPaparanAsap => _intensitasPaparanAsap;
+    public float IntensitasDekatApi => _intensitasDekatApi;
+    public float IntensitasPandanganBuram => _intensitasPandanganBuram;
+    public bool SedangDekatApi => _intensitasDekatApi > 0.12f;
+    public bool SedangBatuk => _timerDurasiBatuk > 0f;
+    public bool BaruSajaBatuk => (Time.time - _waktuTerakhirBatuk) <= 1.55f;
+    public float IntensitasBatukSaatIni => _intensitasBatukSaatIni;
+    public bool SedangTerlindungiOksigen => _timerRedaEfekAsap > 0f;
+    public bool SedangMenyentuhApi => _sedangMenyentuhApi;
+    public bool BaruSajaSentuhApi => (Time.time - _waktuTerakhirSentuhApi) <= 0.85f;
     public bool IsMati => health <= 0f;
 
     private void OnValidate()
@@ -188,8 +229,11 @@ public class PlayerStats : MonoBehaviour
             if (!Mathf.Approximately(sebelum, sprint)) berubah = true;
         }
 
-        // 2. Evaluasi paparan asap & panas api dari seluruh FlammableTree aktif
+        // 2. Evaluasi paparan asap & panas api dari seluruh FlammableTree & PeatFire aktif
         EvaluasiBahayaKebakaran(dt, ref berubah);
+
+        // 2b. Perbarui efek batuk & pandangan buram saat dekat api / asap
+        PerbaruiEfekBatukDanPandanganBuram(dt);
 
         // 3. Pemulihan Oksigen saat berada di udara segar
         if (!_sedangTerpaparAsap && oxygen < maxOxygen && (Time.time - _waktuTerakhirKurasOksigen) >= jedaPulihOksigen)
@@ -298,6 +342,11 @@ public class PlayerStats : MonoBehaviour
         if (!Mathf.Approximately(sebelum, sprint)) OnStatsChanged?.Invoke();
     }
 
+    public void RedakanEfekAsapSementara(float durasiDetik)
+    {
+        _timerRedaEfekAsap = Mathf.Max(_timerRedaEfekAsap, Mathf.Max(0f, durasiDetik));
+    }
+
     public void ResetSemuaStats()
     {
         TerapkanMigrasiTuningSprintJikaPerlu();
@@ -312,11 +361,70 @@ public class PlayerStats : MonoBehaviour
         _sedangTerpaparAsap = false;
         _sedangTerbakarPanas = false;
         _intensitasPaparanAsap = 0f;
+        _intensitasDekatApi = 0f;
+        _buramDasar = 0f;
+        _intensitasPandanganBuram = 0f;
+        _timerBatukBerikutnya = 0.9f;
+        _timerDurasiBatuk = 0f;
+        _intensitasBatukSaatIni = 0f;
+        _kekuatanBatukAktif = 0f;
+        _waktuTerakhirBatuk = -999f;
+        _sebelumnyaDalamZonaBatuk = false;
+        _timerRedaEfekAsap = 0f;
+        _waktuTerakhirSentuhApi = -999f;
+        _sedangMenyentuhApi = false;
+        _campfireTransform = null;
+        _timerCariCampfire = 0f;
         _waktuTerakhirDamage = -999f;
         _waktuTerakhirKurasOksigen = -999f;
         _waktuTerakhirSprint = -999f;
         _waktuTerakhirGagalSprint = -999f;
         OnStatsChanged?.Invoke();
+    }
+
+    private void OnControllerColliderHit(ControllerColliderHit hit)
+    {
+        if (!GameMenuController.IsGameplayActive || IsMati || hit.collider == null)
+            return;
+
+        bool sentuhApi = false;
+        FlammableTree pohon = hit.collider.GetComponentInParent<FlammableTree>();
+        if (pohon != null && pohon.IsTerbakar && pohon.IntensitasApi > 0.05f)
+        {
+            sentuhApi = true;
+        }
+        else
+        {
+            PeatFire gambut = hit.collider.GetComponentInParent<PeatFire>();
+            if (gambut != null && !gambut.IsPadam && gambut.IntensitasApi > 0.05f)
+            {
+                sentuhApi = true;
+            }
+        }
+
+        if (sentuhApi)
+        {
+            _sedangMenyentuhApi = true;
+            _sedangTerbakarPanas = true;
+            bool berubah = false;
+            if (TerapkanDamageSentuhApi(ref berubah) && berubah)
+            {
+                OnStatsChanged?.Invoke();
+            }
+        }
+    }
+
+    private bool TerapkanDamageSentuhApi(ref bool berubah)
+    {
+        if (health <= 0f || (Time.time - _waktuTerakhirSentuhApi) < jedaSentuhApiDetik)
+            return false;
+
+        float damageSentuh = maxHealth * Mathf.Clamp01(persenDamageSentuhApi);
+        KurangiHealthInternal(damageSentuh, ref berubah);
+        _waktuTerakhirSentuhApi = Time.time;
+        GameAudioManager.Instance?.MainkanSentuhApi();
+        OnSentuhApi?.Invoke(persenDamageSentuhApi);
+        return true;
     }
 
     private void EvaluasiBahayaKebakaran(float dt, ref bool berubah)
@@ -325,19 +433,22 @@ public class PlayerStats : MonoBehaviour
         IReadOnlyList<PeatFire> daftarGambut = PeatFire.SemuaApiGambut;
         _sedangTerpaparAsap = false;
         _sedangTerbakarPanas = false;
+        _sedangMenyentuhApi = false;
         _intensitasPaparanAsap = 0f;
+        _intensitasDekatApi = 0f;
 
         bool adaPohon = daftarPohon != null && daftarPohon.Count > 0;
         bool adaGambut = daftarGambut != null && daftarGambut.Count > 0;
-        if (!adaPohon && !adaGambut)
-            return;
 
         Vector3 posisiPemain = transform.position;
         float totalFaktorAsap = 0f;
-        float maksFaktorApi = 0f;
+        float maksFaktorDekatApi = 0f;
+        bool menyentuhApiFrameIni = false;
 
         float rAsapSq = radiusPaparanAsap * radiusPaparanAsap;
-        float rApiSq = radiusPanasApi * radiusPanasApi;
+        float rEfekApi = Mathf.Max(4f, radiusEfekDekatApi);
+        float rEfekApiSq = rEfekApi * rEfekApi;
+        float rSentuhPohonSq = radiusSentuhApiPohon * radiusSentuhApiPohon;
 
         if (adaPohon)
         {
@@ -367,15 +478,22 @@ public class PlayerStats : MonoBehaviour
                     totalFaktorAsap += kontribusi;
                 }
 
-                // Cek bahaya panas kobaran api langsung
+                // Cek sentuhan langsung dengan kobaran api pohon (-25% HP)
                 float intApi = pohon.IntensitasApi;
-                if (intApi > 0.05f && jarakDatarSq < rApiSq && Mathf.Abs(selisihY) <= 6f)
+                if (intApi > 0.05f && jarakDatarSq <= rSentuhPohonSq && Mathf.Abs(selisihY) <= 5.5f)
+                {
+                    menyentuhApiFrameIni = true;
+                }
+
+                // Cek kedekatan dengan kobaran api/asap pekat untuk efek pandangan buram & batuk
+                if ((intApi > 0.04f || intAsap > 0.10f) && jarakDatarSq < rEfekApiSq && selisihY >= -4f && selisihY <= 12f)
                 {
                     float jarakDatar = Mathf.Sqrt(jarakDatarSq);
-                    float faktorPanas = (1f - Mathf.Clamp01(jarakDatar / radiusPanasApi)) * intApi;
-                    if (faktorPanas > maksFaktorApi)
+                    float faktorDekat = 1f - Mathf.Clamp01((jarakDatar - 2.2f) / Mathf.Max(1f, rEfekApi - 2.2f));
+                    float bobot = faktorDekat * Mathf.Max(intApi, intAsap * 0.7f);
+                    if (bobot > maksFaktorDekatApi)
                     {
-                        maksFaktorApi = faktorPanas;
+                        maksFaktorDekatApi = bobot;
                     }
                 }
             }
@@ -385,8 +503,9 @@ public class PlayerStats : MonoBehaviour
         {
             float rAsapGambut = radiusPaparanAsap * 0.72f;
             float rAsapGambutSq = rAsapGambut * rAsapGambut;
-            float rBaraGambut = Mathf.Max(2.2f, radiusPanasApi * 0.65f);
-            float rBaraGambutSq = rBaraGambut * rBaraGambut;
+            float rSentuhGambutSq = radiusSentuhApiGambut * radiusSentuhApiGambut;
+            float rEfekGambut = Mathf.Max(3.5f, rEfekApi * 0.72f);
+            float rEfekGambutSq = rEfekGambut * rEfekGambut;
 
             for (int i = 0; i < daftarGambut.Count; i++)
             {
@@ -408,17 +527,46 @@ public class PlayerStats : MonoBehaviour
                 }
 
                 float intBara = gambut.IntensitasApi;
-                if (intBara > 0.05f && jarakDatarSq < rBaraGambutSq && Mathf.Abs(selisihY) <= 4f)
+                if (intBara > 0.05f && jarakDatarSq <= rSentuhGambutSq && Mathf.Abs(selisihY) <= 3.5f)
+                {
+                    menyentuhApiFrameIni = true;
+                }
+
+                if ((intBara > 0.04f || intAsap > 0.10f) && jarakDatarSq < rEfekGambutSq && selisihY >= -3f && selisihY <= 8f)
                 {
                     float jarakDatar = Mathf.Sqrt(jarakDatarSq);
-                    float faktorPanas = (1f - Mathf.Clamp01(jarakDatar / rBaraGambut)) * intBara * 0.8f;
-                    if (faktorPanas > maksFaktorApi)
+                    float faktorDekat = 1f - Mathf.Clamp01((jarakDatar - 1.8f) / Mathf.Max(1f, rEfekGambut - 1.8f));
+                    float bobot = faktorDekat * Mathf.Max(intBara, intAsap * 0.75f) * (gambut.sudahDigali ? 1.1f : 1f);
+                    if (bobot > maksFaktorDekatApi)
                     {
-                        maksFaktorApi = faktorPanas;
+                        maksFaktorDekatApi = bobot;
                     }
                 }
             }
         }
+
+        // Cek sentuhan dengan api unggun posko (Campfire_Outpost)
+        _timerCariCampfire -= dt;
+        if (_campfireTransform == null && _timerCariCampfire <= 0f)
+        {
+            _timerCariCampfire = 2.5f;
+            GameObject cf = GameObject.Find("Campfire_Outpost");
+            if (cf != null) _campfireTransform = cf.transform;
+        }
+        if (_campfireTransform != null && _campfireTransform.gameObject.activeInHierarchy)
+        {
+            Vector3 posCf = _campfireTransform.position;
+            float dx = posisiPemain.x - posCf.x;
+            float dz = posisiPemain.z - posCf.z;
+            float jarakDatarSq = (dx * dx) + (dz * dz);
+            if (jarakDatarSq <= radiusSentuhApiUnggun * radiusSentuhApiUnggun && Mathf.Abs(posisiPemain.y - posCf.y) <= 2.2f)
+            {
+                menyentuhApiFrameIni = true;
+            }
+        }
+
+        _intensitasDekatApi = Mathf.Clamp01(maksFaktorDekatApi);
+        _sedangMenyentuhApi = menyentuhApiFrameIni;
 
         if (totalFaktorAsap > 0.01f)
         {
@@ -431,11 +579,90 @@ public class PlayerStats : MonoBehaviour
             if (!Mathf.Approximately(sebelum, oxygen)) berubah = true;
         }
 
-        if (maksFaktorApi > 0.01f)
+        if (menyentuhApiFrameIni)
         {
             _sedangTerbakarPanas = true;
-            KurangiHealthInternal(damageApiMaksPerDetik * maksFaktorApi * dt, ref berubah);
+            TerapkanDamageSentuhApi(ref berubah);
         }
+        else if (BaruSajaSentuhApi)
+        {
+            _sedangTerbakarPanas = true;
+        }
+    }
+
+    private void PerbaruiEfekBatukDanPandanganBuram(float dt)
+    {
+        if (_timerRedaEfekAsap > 0f)
+        {
+            _timerRedaEfekAsap = Mathf.Max(0f, _timerRedaEfekAsap - dt);
+        }
+
+        float paparanBatuk = Mathf.Max(_intensitasDekatApi, _intensitasPaparanAsap);
+        if (RasioOksigen < 0.28f)
+        {
+            paparanBatuk = Mathf.Max(paparanBatuk, 0.55f);
+        }
+        if (_timerRedaEfekAsap > 0f)
+        {
+            paparanBatuk *= 0.1f;
+        }
+
+        bool dalamZonaBatuk = paparanBatuk > 0.14f && !IsMati;
+        if (dalamZonaBatuk)
+        {
+            if (!_sebelumnyaDalamZonaBatuk)
+            {
+                _timerBatukBerikutnya = Mathf.Min(_timerBatukBerikutnya, Mathf.Lerp(1.25f, 0.45f, paparanBatuk));
+            }
+
+            _timerBatukBerikutnya -= dt;
+            if (_timerBatukBerikutnya <= 0f)
+            {
+                _timerDurasiBatuk = 0.68f;
+                _kekuatanBatukAktif = Mathf.Clamp(paparanBatuk, 0.35f, 1.0f);
+                _waktuTerakhirBatuk = Time.time;
+                _timerBatukBerikutnya = Mathf.Lerp(3.9f, 1.8f, paparanBatuk) + UnityEngine.Random.Range(-0.25f, 0.30f);
+
+                GameAudioManager.Instance?.MainkanBatukAsap(_kekuatanBatukAktif);
+                OnPemainBatuk?.Invoke(_kekuatanBatukAktif);
+            }
+        }
+        else
+        {
+            _timerBatukBerikutnya = Mathf.Min(_timerBatukBerikutnya, 0.9f);
+        }
+        _sebelumnyaDalamZonaBatuk = dalamZonaBatuk;
+
+        if (_timerDurasiBatuk > 0f)
+        {
+            _timerDurasiBatuk = Mathf.Max(0f, _timerDurasiBatuk - dt);
+            float u = 1f - (_timerDurasiBatuk / 0.68f);
+            float g1 = Mathf.Exp(-Mathf.Pow((u - 0.18f) / 0.11f, 2f));
+            float g2 = Mathf.Exp(-Mathf.Pow((u - 0.56f) / 0.12f, 2f)) * 0.78f;
+            _intensitasBatukSaatIni = Mathf.Clamp01((g1 + g2) * _kekuatanBatukAktif);
+        }
+        else
+        {
+            _intensitasBatukSaatIni = 0f;
+        }
+
+        float targetBuram = Mathf.Clamp01(Mathf.Max(_intensitasDekatApi, _intensitasPaparanAsap * 0.80f));
+        if (_sedangTerbakarPanas)
+        {
+            targetBuram = Mathf.Max(targetBuram, 0.70f);
+        }
+        if (RasioOksigen < 0.30f)
+        {
+            targetBuram = Mathf.Clamp01(targetBuram + (1f - RasioOksigen / 0.30f) * 0.45f);
+        }
+        if (_timerRedaEfekAsap > 0f)
+        {
+            targetBuram *= 0.12f;
+        }
+
+        float laju = targetBuram > _buramDasar ? kecepatanNaikBuram : kecepatanPulihBuram;
+        _buramDasar = Mathf.MoveTowards(_buramDasar, targetBuram, Mathf.Max(0.1f, laju) * dt);
+        _intensitasPandanganBuram = Mathf.Clamp01(_buramDasar + _intensitasBatukSaatIni * 0.28f);
     }
 
     private void KurangiHealthInternal(float jumlah, ref bool berubah)

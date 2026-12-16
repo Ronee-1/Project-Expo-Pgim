@@ -191,6 +191,113 @@ public static class WorldCollectibleSpawner
             yawAcakApar,
             container.transform
         );
+
+        // ---------------------------------------------------------------------
+        // 6. SUPLAI KONSUMABEL (MEDKIT & TABUNG OKSIGEN) UNTUK INVENTORY
+        // ---------------------------------------------------------------------
+        Vector3 posMedkitPosko = CariTitikDaratanAman(
+            daftarTerrain,
+            targetEmber + new Vector2(5.2f, -2.6f),
+            permukaanAirY,
+            posPlayer,
+            8f,
+            posisiTerpakai,
+            container.transform,
+            40f
+        );
+        posisiTerpakai.Add(posMedkitPosko);
+        BuatSatuCollectibleAlat(
+            "Collectible_Medkit_Posko",
+            "Medkit",
+            "Posko",
+            JenisItemTangan.Medkit,
+            new Color(0.95f, 0.30f, 0.32f, 1f),
+            true,
+            100f,
+            posMedkitPosko,
+            Vector3.one * 2.1f,
+            1.02f,
+            new Vector3(10f, 20f, 0f),
+            container.transform
+        );
+
+        Vector3 posOksigenPosko = CariTitikDaratanAman(
+            daftarTerrain,
+            targetEmber + new Vector2(-5.4f, 2.8f),
+            permukaanAirY,
+            posPlayer,
+            8f,
+            posisiTerpakai,
+            container.transform,
+            40f
+        );
+        posisiTerpakai.Add(posOksigenPosko);
+        BuatSatuCollectibleAlat(
+            "Collectible_Oksigen_Posko",
+            "Tabung Oksigen",
+            "Posko",
+            JenisItemTangan.TabungOksigen,
+            new Color(0.28f, 0.84f, 0.98f, 1f),
+            true,
+            100f,
+            posOksigenPosko,
+            Vector3.one * 2.1f,
+            1.04f,
+            new Vector3(12f, -15f, 0f),
+            container.transform
+        );
+
+        Vector3 posMedkitDesa = CariTitikDaratanAman(
+            daftarTerrain,
+            targetDesa + new Vector2(6.5f, 5.0f),
+            permukaanAirY,
+            posPlayer,
+            8f,
+            posisiTerpakai,
+            container.transform,
+            50f
+        );
+        posisiTerpakai.Add(posMedkitDesa);
+        BuatSatuCollectibleAlat(
+            "Collectible_Medkit_Desa",
+            "Medkit",
+            "Desa",
+            JenisItemTangan.Medkit,
+            new Color(0.95f, 0.30f, 0.32f, 1f),
+            true,
+            100f,
+            posMedkitDesa,
+            Vector3.one * 2.1f,
+            1.02f,
+            new Vector3(10f, -25f, 0f),
+            container.transform
+        );
+
+        Vector3 posOksigenTower = CariTitikDaratanAman(
+            daftarTerrain,
+            targetWaterTower + new Vector2(-6.5f, 5.5f),
+            permukaanAirY,
+            posPlayer,
+            8f,
+            posisiTerpakai,
+            container.transform,
+            45f
+        );
+        posisiTerpakai.Add(posOksigenTower);
+        BuatSatuCollectibleAlat(
+            "Collectible_Oksigen_Tower",
+            "Tabung Oksigen",
+            "Water Tower",
+            JenisItemTangan.TabungOksigen,
+            new Color(0.28f, 0.84f, 0.98f, 1f),
+            true,
+            100f,
+            posOksigenTower,
+            Vector3.one * 2.1f,
+            1.04f,
+            new Vector3(12f, 25f, 0f),
+            container.transform
+        );
     }
 
     // =========================================================================

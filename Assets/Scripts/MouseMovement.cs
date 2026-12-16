@@ -22,6 +22,14 @@ public class MouseMovement : MonoBehaviour
 
     private float xRotation = 0f;
     private float yRotation = 0f;
+    private float _offsetPitchEfek = 0f;
+    private float _offsetRollEfek = 0f;
+
+    public void SetOffsetEfekKamera(float pitchDerajat, float rollDerajat)
+    {
+        _offsetPitchEfek = Mathf.Clamp(pitchDerajat, -12f, 12f);
+        _offsetRollEfek = Mathf.Clamp(rollDerajat, -8f, 8f);
+    }
 
     private void Awake()
     {
@@ -60,7 +68,7 @@ public class MouseMovement : MonoBehaviour
 
     private void Update()
     {
-        if (!GameMenuController.IsGameplayActive)
+        if (!GameMenuController.IsGameplayActive || PlayerInventorySystem.IsInventoryOpen)
             return;
 
         if (playerBody == null || cameraTransform == null)
@@ -84,8 +92,12 @@ public class MouseMovement : MonoBehaviour
         // Badan karakter HANYA berputar horizontal (tetap 100% tegak lurus terhadap tanah)
         playerBody.rotation = Quaternion.Euler(0f, yRotation, 0f);
 
-        // Kamera HANYA menunduk / mendongak secara lokal
-        cameraTransform.localRotation = Quaternion.Euler(xRotation, 0f, 0f);
+        // Kamera HANYA menunduk / mendongak secara lokal (+ offset efek batuk / pening dekat api)
+        cameraTransform.localRotation = Quaternion.Euler(
+            Mathf.Clamp(xRotation + _offsetPitchEfek, -89.5f, 89.5f),
+            0f,
+            _offsetRollEfek
+        );
     }
 
     public void ResolveTransforms()
