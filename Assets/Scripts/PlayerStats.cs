@@ -143,6 +143,16 @@ public class PlayerStats : MonoBehaviour
     public bool BaruSajaSentuhApi => (Time.time - _waktuTerakhirSentuhApi) <= 0.85f;
     public bool IsMati => health <= 0f;
 
+    // Perlengkapan Pasif dari Toko Desa
+    public bool PunyaMaskerAsap { get; set; }
+    public bool PunyaBootTahanPanas { get; set; }
+
+    public void ResetGearPasif()
+    {
+        PunyaMaskerAsap = false;
+        PunyaBootTahanPanas = false;
+    }
+
     private void OnValidate()
     {
         TerapkanMigrasiTuningSprintJikaPerlu();
@@ -219,7 +229,8 @@ public class PlayerStats : MonoBehaviour
         if (!_sedangSprint && sprint < maxSprint && (Time.time - _waktuTerakhirSprint) >= jedaPulihSprint)
         {
             float sebelum = sprint;
-            sprint = Mathf.Min(maxSprint, sprint + pulihSprintPerDetik * dt);
+            float bonusPulihBoot = PunyaBootTahanPanas ? 1.35f : 1.0f;
+            sprint = Mathf.Min(maxSprint, sprint + pulihSprintPerDetik * bonusPulihBoot * dt);
 
             if (_keletihanSprint && RasioSprint >= ambangPulihKeletihan)
             {
@@ -419,7 +430,8 @@ public class PlayerStats : MonoBehaviour
         if (health <= 0f || (Time.time - _waktuTerakhirSentuhApi) < jedaSentuhApiDetik)
             return false;
 
-        float damageSentuh = maxHealth * Mathf.Clamp01(persenDamageSentuhApi);
+        float faktorDamageBoot = PunyaBootTahanPanas ? 0.50f : 1.0f;
+        float damageSentuh = maxHealth * Mathf.Clamp01(persenDamageSentuhApi) * faktorDamageBoot;
         KurangiHealthInternal(damageSentuh, ref berubah);
         _waktuTerakhirSentuhApi = Time.time;
         GameAudioManager.Instance?.MainkanSentuhApi();
@@ -575,7 +587,8 @@ public class PlayerStats : MonoBehaviour
             _waktuTerakhirKurasOksigen = Time.time;
 
             float sebelum = oxygen;
-            oxygen = Mathf.Max(0f, oxygen - (kurasOksigenAsapMaksPerDetik * _intensitasPaparanAsap * dt));
+            float faktorMasker = PunyaMaskerAsap ? 0.25f : 1.0f;
+            oxygen = Mathf.Max(0f, oxygen - (kurasOksigenAsapMaksPerDetik * _intensitasPaparanAsap * faktorMasker * dt));
             if (!Mathf.Approximately(sebelum, oxygen)) berubah = true;
         }
 
@@ -605,6 +618,10 @@ public class PlayerStats : MonoBehaviour
         if (_timerRedaEfekAsap > 0f)
         {
             paparanBatuk *= 0.1f;
+        }
+        else if (PunyaMaskerAsap)
+        {
+            paparanBatuk *= 0.25f;
         }
 
         bool dalamZonaBatuk = paparanBatuk > 0.14f && !IsMati;
@@ -658,6 +675,10 @@ public class PlayerStats : MonoBehaviour
         if (_timerRedaEfekAsap > 0f)
         {
             targetBuram *= 0.12f;
+        }
+        else if (PunyaMaskerAsap)
+        {
+            targetBuram *= 0.28f;
         }
 
         float laju = targetBuram > _buramDasar ? kecepatanNaikBuram : kecepatanPulihBuram;

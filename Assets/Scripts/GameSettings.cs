@@ -8,11 +8,11 @@ using UnityEngine;
 /// </summary>
 public static class GameSettings
 {
-    private const string KeyMouseSensitivity = "ExpiPGIM_MouseSensitivity";
-    private const string KeyMasterVolume = "ExpiPGIM_MasterVolume";
-    private const string KeyMusicVolume = "ExpiPGIM_MusicVolume";
-    private const string KeySfxVolume = "ExpiPGIM_SfxVolume";
-    private const string KeyAmbienceVolume = "ExpiPGIM_AmbienceVolume";
+    private const string KeyMouseSensitivity = "Extinguishere_MouseSensitivity";
+    private const string KeyMasterVolume = "Extinguishere_MasterVolume";
+    private const string KeyMusicVolume = "Extinguishere_MusicVolume";
+    private const string KeySfxVolume = "Extinguishere_SfxVolume";
+    private const string KeyAmbienceVolume = "Extinguishere_AmbienceVolume";
 
     public const float DefaultMouseSensitivity = 500f;
     public const float MinMouseSensitivity = 50f;

@@ -808,17 +808,13 @@ public class WorldMapSystem : MonoBehaviour
         _rectKartuPeta.sizeDelta = new Vector2(690f, 756f);
 
         Image cardBg = cardObj.AddComponent<Image>();
-        cardBg.sprite = _spriteKotakBulat;
-        cardBg.type = Image.Type.Sliced;
-        cardBg.color = new Color(0.06f, 0.08f, 0.12f, 0.94f);
+        WoodUiTheme.TerapkanPapanUtama(cardBg, 0.97f);
         cardBg.raycastTarget = false;
 
         GameObject cardBorder = BuatUIObject("BorderKartu", cardObj.transform);
         SetStretchPenuh(cardBorder.GetComponent<RectTransform>());
         Image cardBorderImg = cardBorder.AddComponent<Image>();
-        cardBorderImg.sprite = _spriteBorderBulat;
-        cardBorderImg.type = Image.Type.Sliced;
-        cardBorderImg.color = new Color(0.92f, 0.72f, 0.30f, 0.55f);
+        WoodUiTheme.TerapkanBingkaiKayu(cardBorderImg, new Color(0.95f, 0.76f, 0.36f, 0.80f));
         cardBorderImg.raycastTarget = false;
 
         // Judul & Info Kompas/Sektor di bagian atas kartu

@@ -2,6 +2,9 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 /// <summary>
 /// Membangun dan memperbarui seluruh HUD permainan secara otomatis (Unity 6 uGUI):
@@ -31,11 +34,11 @@ public class PlayerHUD : MonoBehaviour
     [SerializeField] private Color warnaSprint = new Color(0.96f, 0.65f, 0.14f, 1f);
     [SerializeField] private Color warnaSprintLelah = new Color(0.85f, 0.36f, 0.20f, 1f);
 
-    [Header("Tema Warna 4 Slot Tangan")]
-    [SerializeField] private Color warnaSlotNormal = new Color(0.08f, 0.10f, 0.15f, 0.80f);
-    [SerializeField] private Color warnaSlotAktif = new Color(0.15f, 0.20f, 0.29f, 0.95f);
-    [SerializeField] private Color warnaBorderNormal = new Color(1f, 1f, 1f, 0.16f);
-    [SerializeField] private Color warnaBorderAktif = new Color(0.98f, 0.75f, 0.18f, 1f);
+    [Header("Tema Warna 4 Slot Tangan (Gaya Papan Kayu)")]
+    [SerializeField] private Color warnaSlotNormal = new Color(0.86f, 0.80f, 0.72f, 0.94f);
+    [SerializeField] private Color warnaSlotAktif = new Color(1.00f, 0.94f, 0.82f, 0.99f);
+    [SerializeField] private Color warnaBorderNormal = new Color(0.78f, 0.58f, 0.32f, 0.55f);
+    [SerializeField] private Color warnaBorderAktif = new Color(1.00f, 0.82f, 0.28f, 1f);
 
     [Header("Ukuran & Posisi UI Status (Lelah, Asap, dll.)")]
     [Tooltip("Skala ukuran panel status peringatan (Lelah, Terpapar Asap, dll.).")]
@@ -111,6 +114,7 @@ public class PlayerHUD : MonoBehaviour
     private Text _teksInfoSlotAktif;
     private GameObject _panelPromptAmbil;
     private Text _teksPromptAmbil;
+    private CanvasGroup _adsReticleGroup;
     private Image _vignetteBahaya;
     private Image _overlayBuramAsap;
 
@@ -142,6 +146,12 @@ public class PlayerHUD : MonoBehaviour
     private string _teksJamTerakhir = "";
     private string _teksFaseTerakhir = "";
 
+    // UI Koin, Zona Aman Desa, & Gear Aktif (Sisi Kanan di bawah Counter Api)
+    private Text _teksKoinHud;
+    private Text _teksStatusDesaHud;
+    private Text _teksGearAktifHud;
+    private Image _borderKoinHud;
+
     // Cache aset prosedural agar bersih saat OnDestroy
     private readonly List<Texture2D> _teksturRuntime = new List<Texture2D>();
     private readonly List<Sprite> _spriteRuntime = new List<Sprite>();
@@ -165,9 +175,24 @@ public class PlayerHUD : MonoBehaviour
     private Sprite _spriteIkonTabungO2;
     private Sprite _spriteIkonKapak;
     private Sprite _spriteIkonUmum;
+    private Sprite _spriteIkonTranquilizer;
+    private Sprite _spriteIkonTali;
     private Sprite _spriteIkonMatahari;
     private Sprite _spriteIkonBulanSabit;
+    private Sprite _spriteIkonKoin;
     private Sprite _spriteVignette;
+
+    // UI Panel Objektif Misi Per Hari (Kiri-Atas di bawah petunjuk Pause)
+    private const int JumlahObjektifMisi = 5;
+    private GameObject _panelObjektifRoot;
+    private Text _teksJudulObjektif;
+    private readonly Image[] _cekObjektif = new Image[JumlahObjektifMisi];
+    private readonly Text[] _teksObjektif = new Text[JumlahObjektifMisi];
+    private Text _teksPetunjukObjektif;
+    private bool _objektifTerbuka = true;
+    private float _timerRefreshObjektif = 0f;
+    private readonly bool[] _objektifSelesai = new bool[JumlahObjektifMisi];
+    private int _hariObjektifTerakhir = -1;
 
     private void Awake()
     {
@@ -247,8 +272,11 @@ public class PlayerHUD : MonoBehaviour
         PerbaruiJamSiklusTengahAtas();
         PerbaruiStatusBesarTengahLayar(dt);
         PerbaruiCounterApiKanan(dt);
+        PerbaruiPanelKoinDanDesaKanan();
+        PerbaruiPanelObjektif(dt);
         PerbaruiAnimasiSlotDanMuatan(dt);
         PerbaruiPromptInteraksi();
+        PerbaruiReticleAds();
         PerbaruiVignetteBahaya(dt);
     }
 
@@ -280,6 +308,12 @@ public class PlayerHUD : MonoBehaviour
         _flashSuksesCounter = 0f;
         _teksJamTerakhir = "";
         _teksFaseTerakhir = "";
+        _timerRefreshObjektif = 0f;
+        _hariObjektifTerakhir = -1;
+        for (int i = 0; i < JumlahObjektifMisi; i++)
+        {
+            _objektifSelesai[i] = false;
+        }
         playerStats = null;
         if (playerHotbar != null)
         {
@@ -368,10 +402,16 @@ public class PlayerHUD : MonoBehaviour
         // 5. Panel Counter Api yang Dipadamkan di Bagian Kanan Layar
         BangunPanelCounterApiKanan();
 
+        // 5b. Panel Koin, Status Zona Desa, & Gear Toko di bawah Counter Api
+        BangunPanelKoinDanDesaKanan();
+
         // 6. Petunjuk Singkat Pause & Pengaturan di Kiri-Atas Layar
         BangunPetunjukPauseKiriAtas();
 
-        // 7. Panel Jam & Fase Siklus Waktu di Tengah-Atas Layar
+        // 7. Panel Objektif Misi (Kiri-Atas di bawah Petunjuk Pause)
+        BangunPanelObjektifKiriAtas();
+
+        // 8. Panel Jam & Fase Siklus Waktu di Tengah-Atas Layar
         BangunPanelJamTengahAtas();
 
         if (!GameMenuController.IsGameplayActive)
@@ -388,32 +428,344 @@ public class PlayerHUD : MonoBehaviour
         rt.anchorMax = new Vector2(0f, 1f);
         rt.pivot = new Vector2(0f, 1f);
         rt.anchoredPosition = new Vector2(28f, -26f);
-        rt.sizeDelta = new Vector2(318f, 36f);
+        rt.sizeDelta = new Vector2(420f, 36f);
 
         Image bg = pillObj.AddComponent<Image>();
-        bg.sprite = _spriteKotakBulat;
-        bg.type = Image.Type.Sliced;
-        bg.color = new Color(0.05f, 0.07f, 0.11f, 0.76f);
+        WoodUiTheme.TerapkanPapanGelap(bg, 0.92f);
         bg.raycastTarget = false;
 
         GameObject borderObj = BuatUIObject("Border", pillObj.transform);
         SetStretchPenuh(borderObj.GetComponent<RectTransform>());
         Image borderImg = borderObj.AddComponent<Image>();
-        borderImg.sprite = _spriteBorderBulat;
-        borderImg.type = Image.Type.Sliced;
-        borderImg.color = new Color(1f, 1f, 1f, 0.12f);
+        WoodUiTheme.TerapkanBingkaiKayu(borderImg, new Color(0.84f, 0.64f, 0.34f, 0.58f));
         borderImg.raycastTarget = false;
 
         Text txt = BuatTeks(
             pillObj.transform,
             "LabelPauseHint",
-            "[ESC] Pause  •  [I] / [Tab] Inventory",
+            "[ESC] Pause  •  [I] / [Tab] Inventory  •  [O] Objektif",
             13,
             FontStyle.Bold,
             TextAnchor.MiddleCenter,
             new Color(0.92f, 0.95f, 0.99f, 0.90f)
         );
         SetStretchPenuh(txt.GetComponent<RectTransform>());
+    }
+
+    private void BangunPanelObjektifKiriAtas()
+    {
+        _panelObjektifRoot = BuatUIObject("Panel_HUD_ObjektifKiriAtas", transform);
+        RectTransform rt = _panelObjektifRoot.GetComponent<RectTransform>();
+        rt.anchorMin = new Vector2(0f, 1f);
+        rt.anchorMax = new Vector2(0f, 1f);
+        rt.pivot = new Vector2(0f, 1f);
+        rt.anchoredPosition = new Vector2(28f, -72f);
+        rt.sizeDelta = new Vector2(430f, 236f);
+
+        Image bg = _panelObjektifRoot.AddComponent<Image>();
+        WoodUiTheme.TerapkanPapanGelap(bg, 0.93f);
+        bg.raycastTarget = false;
+
+        GameObject borderObj = BuatUIObject("BorderObjektif", _panelObjektifRoot.transform);
+        SetStretchPenuh(borderObj.GetComponent<RectTransform>());
+        Image borderImg = borderObj.AddComponent<Image>();
+        WoodUiTheme.TerapkanBingkaiKayu(borderImg, new Color(0.86f, 0.66f, 0.36f, 0.62f));
+        borderImg.raycastTarget = false;
+
+        // Judul Panel Objektif
+        _teksJudulObjektif = BuatTeks(
+            _panelObjektifRoot.transform,
+            "JudulObjektif",
+            "OBJEKTIF MISI",
+            16,
+            FontStyle.Bold,
+            TextAnchor.MiddleLeft,
+            new Color(0.98f, 0.78f, 0.25f, 1f)
+        );
+        RectTransform rtJudul = _teksJudulObjektif.GetComponent<RectTransform>();
+        rtJudul.anchorMin = new Vector2(0f, 1f);
+        rtJudul.anchorMax = new Vector2(1f, 1f);
+        rtJudul.pivot = new Vector2(0f, 1f);
+        rtJudul.anchoredPosition = new Vector2(16f, -12f);
+        rtJudul.sizeDelta = new Vector2(-32f, 24f);
+
+        // 8 Baris Checklist Objektif
+        for (int i = 0; i < JumlahObjektifMisi; i++)
+        {
+            float yPos = -42f - i * 26f;
+
+            GameObject cekObj = BuatUIObject($"CekObjektif_{i}", _panelObjektifRoot.transform);
+            RectTransform rtCek = cekObj.GetComponent<RectTransform>();
+            rtCek.anchorMin = new Vector2(0f, 1f);
+            rtCek.anchorMax = new Vector2(0f, 1f);
+            rtCek.pivot = new Vector2(0f, 1f);
+            rtCek.anchoredPosition = new Vector2(16f, yPos - 3f);
+            rtCek.sizeDelta = new Vector2(16f, 16f);
+
+            Image imgCek = cekObj.AddComponent<Image>();
+            imgCek.sprite = _spriteKotakBulat;
+            imgCek.type = Image.Type.Sliced;
+            imgCek.color = new Color(0.45f, 0.50f, 0.58f, 0.55f);
+            imgCek.raycastTarget = false;
+            _cekObjektif[i] = imgCek;
+
+            Text txtBaris = BuatTeks(
+                _panelObjektifRoot.transform,
+                $"TeksObjektif_{i}",
+                "",
+                13,
+                FontStyle.Normal,
+                TextAnchor.MiddleLeft,
+                new Color(0.62f, 0.66f, 0.72f, 0.88f)
+            );
+            RectTransform rtTeks = txtBaris.GetComponent<RectTransform>();
+            rtTeks.anchorMin = new Vector2(0f, 1f);
+            rtTeks.anchorMax = new Vector2(1f, 1f);
+            rtTeks.pivot = new Vector2(0f, 1f);
+            rtTeks.anchoredPosition = new Vector2(40f, yPos);
+            rtTeks.sizeDelta = new Vector2(-54f, 22f);
+            _teksObjektif[i] = txtBaris;
+        }
+
+        // Petunjuk Objektif Aktif
+        _teksPetunjukObjektif = BuatTeks(
+            _panelObjektifRoot.transform,
+            "PetunjukObjektif",
+            "",
+            12,
+            FontStyle.Italic,
+            TextAnchor.MiddleLeft,
+            new Color(0.58f, 0.85f, 1.0f, 0.95f)
+        );
+        RectTransform rtHint = _teksPetunjukObjektif.GetComponent<RectTransform>();
+        rtHint.anchorMin = new Vector2(0f, 1f);
+        rtHint.anchorMax = new Vector2(1f, 1f);
+        rtHint.pivot = new Vector2(0f, 1f);
+        rtHint.anchoredPosition = new Vector2(16f, -178f);
+        rtHint.sizeDelta = new Vector2(-32f, 22f);
+
+        // Legenda Warna Ikon Hewan
+        Text txtLegenda = BuatTeks(
+            _panelObjektifRoot.transform,
+            "LegendaIkonHewan",
+            "Ikon hewan: Hijau = bisa diselamatkan  •  Merah = buas  •  Kuning = terbius",
+            11,
+            FontStyle.Normal,
+            TextAnchor.MiddleLeft,
+            new Color(0.84f, 0.78f, 0.66f, 0.88f)
+        );
+        RectTransform rtLeg = txtLegenda.GetComponent<RectTransform>();
+        rtLeg.anchorMin = new Vector2(0f, 1f);
+        rtLeg.anchorMax = new Vector2(1f, 1f);
+        rtLeg.pivot = new Vector2(0f, 1f);
+        rtLeg.anchoredPosition = new Vector2(16f, -204f);
+        rtLeg.sizeDelta = new Vector2(-32f, 22f);
+    }
+
+    private bool PunyaItem(JenisItemTangan jenis)
+    {
+        if (playerHotbar != null && playerHotbar.CariIndexSlotBerdasarkanJenis(jenis) >= 0)
+        {
+            return true;
+        }
+        if (PlayerInventorySystem.Instance != null && PlayerInventorySystem.Instance.CariIndexTasBerdasarkanJenis(jenis) >= 0)
+        {
+            return true;
+        }
+        return false;
+    }
+
+    private void PerbaruiPanelObjektif(float dt)
+    {
+        if (_panelObjektifRoot == null) return;
+
+        if (GameMenuController.IsGameplayActive)
+        {
+            bool tekanO = Input.GetKeyDown(KeyCode.O);
+#if ENABLE_INPUT_SYSTEM
+            if (!tekanO && Keyboard.current != null)
+            {
+                tekanO = Keyboard.current.oKey.wasPressedThisFrame;
+            }
+#endif
+            if (tekanO)
+            {
+                _objektifTerbuka = !_objektifTerbuka;
+                _panelObjektifRoot.SetActive(_objektifTerbuka);
+                if (_objektifTerbuka) _timerRefreshObjektif = 0f;
+            }
+        }
+
+        if (!_objektifTerbuka) return;
+
+        _timerRefreshObjektif -= dt;
+        if (_timerRefreshObjektif > 0f) return;
+        _timerRefreshObjektif = 0.25f;
+
+        DayCycleEconomyManager econ = DayCycleEconomyManager.Instance;
+        StoryCutsceneAndTutorialManager story = StoryCutsceneAndTutorialManager.Instance;
+        int hariKe = econ != null ? econ.HariKe : 1;
+
+        if (_hariObjektifTerakhir != hariKe)
+        {
+            _hariObjektifTerakhir = hariKe;
+            for (int i = 0; i < JumlahObjektifMisi; i++) _objektifSelesai[i] = false;
+        }
+
+        int apiHariIni = econ != null ? econ.ApiDipadamkanHariIni : (FlammableTree.JumlahApiDipadamkan + PeatFire.JumlahApiGambutDipadamkan);
+        int sisaApi = FlammableTree.HitungApiPohonAktif() + PeatFire.HitungApiGambutAktif();
+        int jinakHariIni = econ != null ? econ.HewanJinakHariIni : ForestAnimalAI.JumlahHewanDiselamatkan;
+        int buasHariIni = econ != null ? econ.HewanBuasHariIni : ForestAnimalAI.JumlahHewanBuasDitangkap;
+        int totalHewanHariIni = jinakHariIni + buasHariIni;
+
+        string[] label;
+        string[] petunjuk;
+
+        if (hariKe == 1)
+        {
+            if (PunyaItem(JenisItemTangan.EmberAir) && PunyaItem(JenisItemTangan.Cangkul)) _objektifSelesai[0] = true;
+            if (PunyaItem(JenisItemTangan.Jaring)) _objektifSelesai[1] = true;
+            if (story != null && story.SudahTemukanKebakaran && sisaApi == 0 && apiHariIni >= 1) _objektifSelesai[2] = true;
+            if (totalHewanHariIni >= 1) _objektifSelesai[3] = true;
+            // Objektif 4 (Kembali ke Desa & lapor Pak Kades) selesai saat Hari 1 berakhir
+
+            label = new[]
+            {
+                "Terima Ember Air & Cangkul dari Pak Kades",
+                "Masuk ke tengah hutan & ambil Jaring di Sungai",
+                story != null && story.SudahTemukanKebakaran
+                    ? $"Padamkan titik kebakaran pertama ({apiHariIni}/{Mathf.Max(1, apiHariIni + sisaApi)})"
+                    : "Periksa kondisi hutan di sekitar Sungai",
+                $"Selamatkan satwa hutan (opsional: {totalHewanHariIni})",
+                "Kembali ke Desa & lapor ke Pak Kades (< 19:00)"
+            };
+
+            petunjuk = new[]
+            {
+                "Ember Air & Cangkul otomatis masuk ke Hotbar setelah cutscene awal",
+                "Ikuti jalan melewati tengah hutan menuju tepi sungai, lalu tekan [E]",
+                "Gunakan Ember Air (isi ulang di sungai [E]) untuk memadamkan api",
+                "Pegang Jaring lalu ayunkan [Klik Kiri / E] ke hewan berikon hijau (+75 Koin)",
+                "Kembali ke Desa sebelum 19:00 lalu tekan [E] di dekat Pak Kades"
+            };
+        }
+        else if (hariKe == 2)
+        {
+            bool sudahBukaAtauBeliShop =
+                (story != null && story.PernahBukaToko) ||
+                (playerStats != null && (playerStats.PunyaMaskerAsap || playerStats.PunyaBootTahanPanas)) ||
+                (playerHotbar != null && playerHotbar.PunyaUpgradeNozzleApar);
+
+            if (sudahBukaAtauBeliShop) _objektifSelesai[0] = true;
+            if (story != null && story.SudahLihatPembakarHari2) _objektifSelesai[1] = true;
+            if (story != null && story.SudahLihatPembakarHari2 && sisaApi == 0 && apiHariIni > 0) _objektifSelesai[2] = true;
+            if (totalHewanHariIni >= 1) _objektifSelesai[3] = true;
+
+            label = new[]
+            {
+                "Kunjungi Toko Desa [E] (Masker / Gear Pemadam)",
+                "Selidiki cahaya mencurigakan di tengah hutan",
+                story != null && story.SudahLihatPembakarHari2
+                    ? $"Padamkan kebakaran besar hari ini ({apiHariIni}/{apiHariIni + sisaApi})"
+                    : "Waspadai titik kebakaran di tengah hutan",
+                $"Selamatkan / amankan satwa hutan ({totalHewanHariIni})",
+                "Kembali ke Desa & lapor ke Pak Kades (< 19:00)"
+            };
+
+            petunjuk = new[]
+            {
+                "Tekan [E] di dekat Kios Toko Desa atau Pedagang untuk belanja Koin",
+                "Masuk ke tengah hutan untuk memergoki penyebab kebakaran",
+                "Api pohon: APAR / Ember  •  Api gambut: gali dulu pakai Cangkul",
+                "Hewan hijau: wajib Jaring  •  Hewan merah buas: Bius + ikat Tali",
+                "Kembali ke Desa sebelum 19:00 lalu lapor ke Pak Kades [E]"
+            };
+        }
+        else
+        {
+            bool punyaPerlengkapan =
+                (playerStats != null && (playerStats.PunyaMaskerAsap || playerStats.PunyaBootTahanPanas)) ||
+                PunyaItem(JenisItemTangan.AparPemadam);
+
+            if (punyaPerlengkapan) _objektifSelesai[0] = true;
+            if (sisaApi == 0 && apiHariIni > 0) _objektifSelesai[1] = true;
+            if (jinakHariIni >= 1) _objektifSelesai[2] = true;
+            if (buasHariIni >= 1) _objektifSelesai[3] = true;
+
+            label = new[]
+            {
+                "Lengkapi perlengkapan di Toko Desa [E]",
+                $"Padamkan kebakaran hutan hari ini ({apiHariIni}/{apiHariIni + sisaApi})",
+                $"Selamatkan satwa jinak berikon hijau ({jinakHariIni})",
+                $"Amankan satwa buas (Tranquilizer + Tali: {buasHariIni})",
+                "Kembali ke Desa & lapor ke Pak Kades (< 19:00)"
+            };
+
+            petunjuk = new[]
+            {
+                "Beli Masker Anti-Asap, Boot, Nozzle Pro, atau APAR di Toko Desa",
+                "Api pohon: APAR / Ember  •  Api gambut: gali dulu pakai Cangkul",
+                "Pegang Jaring lalu ayunkan [Klik Kiri / E] ke satwa berikon hijau",
+                "Tembak bius (Tranquilizer) lalu ikat dengan Tali (+120 Koin)",
+                "Kembali ke Desa sebelum 19:00 lalu tekan [E] di dekat Pak Kades"
+            };
+        }
+
+        int indexAktif = -1;
+        for (int i = 0; i < JumlahObjektifMisi; i++)
+        {
+            if (!_objektifSelesai[i])
+            {
+                indexAktif = i;
+                break;
+            }
+        }
+
+        Color warnaCekSelesai = new Color(0.36f, 0.94f, 0.56f, 1f);
+        Color warnaTeksSelesai = new Color(0.68f, 0.92f, 0.72f, 0.88f);
+        Color warnaCekAktif = new Color(1.00f, 0.82f, 0.30f, 1f);
+        Color warnaCekTunda = new Color(0.62f, 0.52f, 0.40f, 0.60f);
+        Color warnaTeksTunda = new Color(0.84f, 0.77f, 0.66f, 0.88f);
+
+        for (int i = 0; i < JumlahObjektifMisi; i++)
+        {
+            Text t = _teksObjektif[i];
+            Image cek = _cekObjektif[i];
+            if (t == null || cek == null) continue;
+
+            if (t.text != label[i]) t.text = label[i];
+
+            if (_objektifSelesai[i])
+            {
+                cek.color = warnaCekSelesai;
+                t.color = warnaTeksSelesai;
+                t.fontStyle = FontStyle.Normal;
+            }
+            else if (i == indexAktif)
+            {
+                cek.color = warnaCekAktif;
+                t.color = WoodUiTheme.WarnaTeksKrem;
+                t.fontStyle = FontStyle.Bold;
+            }
+            else
+            {
+                cek.color = warnaCekTunda;
+                t.color = warnaTeksTunda;
+                t.fontStyle = FontStyle.Normal;
+            }
+        }
+
+        string judulMisi = $"OBJEKTIF HARI {hariKe}";
+        if (_teksJudulObjektif != null)
+        {
+            if (_teksJudulObjektif.text != judulMisi) _teksJudulObjektif.text = judulMisi;
+            _teksJudulObjektif.color = indexAktif < 0 ? warnaCekSelesai : warnaCekAktif;
+        }
+        if (_teksPetunjukObjektif != null)
+        {
+            string hintBaru = indexAktif >= 0 ? petunjuk[indexAktif] : "Semua objektif hari ini selesai — lapor ke Pak Kades!";
+            if (_teksPetunjukObjektif.text != hintBaru) _teksPetunjukObjektif.text = hintBaru;
+        }
     }
 
     private void BangunPanelJamTengahAtas()
@@ -427,17 +779,13 @@ public class PlayerHUD : MonoBehaviour
         rt.sizeDelta = new Vector2(236f, 66f);
 
         Image bg = clockRoot.AddComponent<Image>();
-        bg.sprite = _spriteKotakBulat;
-        bg.type = Image.Type.Sliced;
-        bg.color = new Color(0.05f, 0.07f, 0.11f, 0.84f);
+        WoodUiTheme.TerapkanPapanGelap(bg, 0.94f);
         bg.raycastTarget = false;
 
         GameObject borderObj = BuatUIObject("BorderJam", clockRoot.transform);
         SetStretchPenuh(borderObj.GetComponent<RectTransform>());
         _borderJamTengahAtas = borderObj.AddComponent<Image>();
-        _borderJamTengahAtas.sprite = _spriteBorderBulat;
-        _borderJamTengahAtas.type = Image.Type.Sliced;
-        _borderJamTengahAtas.color = new Color(0.68f, 0.74f, 1.0f, 0.35f);
+        WoodUiTheme.TerapkanBingkaiKayu(_borderJamTengahAtas, new Color(0.92f, 0.74f, 0.40f, 0.70f));
         _borderJamTengahAtas.raycastTarget = false;
 
         // Lencana ikon Matahari / Bulan di sisi kiri kartu jam
@@ -534,8 +882,12 @@ public class PlayerHUD : MonoBehaviour
             _teksJamTengahAtas.text = strJam;
         }
 
-        string strFase = $"{siklus.NamaFaseSaatIni}  •  HARI {siklus.HariKe}";
-        Color aksen = siklus.WarnaAksenFaseSaatIni;
+        string strFase = siklus.JamSaatIni >= 16.5f
+            ? $"{siklus.NamaFaseSaatIni}  •  BATAS 19:00"
+            : $"{siklus.NamaFaseSaatIni}  •  HARI {siklus.HariKe} (< 19:00)";
+        Color aksen = siklus.JamSaatIni >= 18.0f
+            ? new Color(1.0f, 0.34f, 0.28f, 1f)
+            : siklus.WarnaAksenFaseSaatIni;
 
         if (_teksFaseTerakhir != strFase)
         {
@@ -631,20 +983,16 @@ public class PlayerHUD : MonoBehaviour
         b.canvasGroup.interactable = false;
         b.canvasGroup.blocksRaycasts = false;
 
-        // Latar gelap ringkas & rapi
+        // Latar papan kayu ringkas & rapi
         b.bgImage = b.rootObj.AddComponent<Image>();
-        b.bgImage.sprite = _spriteKotakBulat;
-        b.bgImage.type = Image.Type.Sliced;
-        b.bgImage.color = new Color(0.05f, 0.06f, 0.09f, 0.80f);
+        WoodUiTheme.TerapkanPapanGelap(b.bgImage, 0.94f);
         b.bgImage.raycastTarget = false;
 
         // Border halus di sekeliling badge status
         GameObject borderObj = BuatUIObject("GlowBorder", b.rootObj.transform);
         SetStretchPenuh(borderObj.GetComponent<RectTransform>());
         b.borderImage = borderObj.AddComponent<Image>();
-        b.borderImage.sprite = _spriteBorderBulat;
-        b.borderImage.type = Image.Type.Sliced;
-        b.borderImage.color = new Color(1f, 0.65f, 0.15f, 0.72f);
+        WoodUiTheme.TerapkanBingkaiKayu(b.borderImage, new Color(1f, 0.72f, 0.24f, 0.82f));
         b.borderImage.raycastTarget = false;
 
         // Strip aksen tipis kiri & kanan
@@ -732,17 +1080,13 @@ public class PlayerHUD : MonoBehaviour
         rtPanel.sizeDelta = new Vector2(336f, 168f);
 
         Image bgPanel = panelStats.AddComponent<Image>();
-        bgPanel.sprite = _spriteKotakBulat;
-        bgPanel.type = Image.Type.Sliced;
-        bgPanel.color = new Color(0.05f, 0.07f, 0.11f, 0.78f);
+        WoodUiTheme.TerapkanPapanGelap(bgPanel, 0.94f);
         bgPanel.raycastTarget = false;
 
         GameObject borderObj = BuatUIObject("PanelBorder", panelStats.transform);
         SetStretchPenuh(borderObj.GetComponent<RectTransform>());
         Image borderImg = borderObj.AddComponent<Image>();
-        borderImg.sprite = _spriteBorderBulat;
-        borderImg.type = Image.Type.Sliced;
-        borderImg.color = new Color(1f, 1f, 1f, 0.12f);
+        WoodUiTheme.TerapkanBingkaiKayu(borderImg, new Color(0.86f, 0.66f, 0.36f, 0.65f));
         borderImg.raycastTarget = false;
 
         _barHealth = BuatBarStatTunggal(panelStats.transform, "Bar_Health", "HEALTH", _spriteIkonHealth, warnaHealth, -16f);
@@ -882,17 +1226,13 @@ public class PlayerHUD : MonoBehaviour
         rtDock.sizeDelta = new Vector2(lebarDock, 102f);
 
         Image dockBg = dockRoot.AddComponent<Image>();
-        dockBg.sprite = _spriteKotakBulat;
-        dockBg.type = Image.Type.Sliced;
-        dockBg.color = new Color(0.04f, 0.06f, 0.09f, 0.68f);
+        WoodUiTheme.TerapkanPapanUtama(dockBg, 0.95f);
         dockBg.raycastTarget = false;
 
         GameObject dockBorder = BuatUIObject("DockBorder", dockRoot.transform);
         SetStretchPenuh(dockBorder.GetComponent<RectTransform>());
         Image dockBorderImg = dockBorder.AddComponent<Image>();
-        dockBorderImg.sprite = _spriteBorderBulat;
-        dockBorderImg.type = Image.Type.Sliced;
-        dockBorderImg.color = new Color(1f, 1f, 1f, 0.10f);
+        WoodUiTheme.TerapkanBingkaiKayu(dockBorderImg, new Color(0.88f, 0.68f, 0.36f, 0.72f));
         dockBorderImg.raycastTarget = false;
 
         GameObject infoBanner = BuatUIObject("BannerSlotAktif", dockRoot.transform);
@@ -904,9 +1244,7 @@ public class PlayerHUD : MonoBehaviour
         rtBanner.sizeDelta = new Vector2(Mathf.Max(460f, lebarDock), 28f);
 
         Image bannerBg = infoBanner.AddComponent<Image>();
-        bannerBg.sprite = _spriteKotakBulat;
-        bannerBg.type = Image.Type.Sliced;
-        bannerBg.color = new Color(0.05f, 0.07f, 0.11f, 0.72f);
+        WoodUiTheme.TerapkanPapanGelap(bannerBg, 0.92f);
         bannerBg.raycastTarget = false;
 
         _teksInfoSlotAktif = BuatTeks(
@@ -942,7 +1280,7 @@ public class PlayerHUD : MonoBehaviour
         ui.rootRect.sizeDelta = new Vector2(ukuran, ukuran);
 
         ui.bgImage = slotObj.AddComponent<Image>();
-        ui.bgImage.sprite = _spriteKotakBulat;
+        ui.bgImage.sprite = WoodUiTheme.SpritePapanGelap;
         ui.bgImage.type = Image.Type.Sliced;
         ui.bgImage.color = warnaSlotNormal;
         ui.bgImage.raycastTarget = false;
@@ -950,7 +1288,7 @@ public class PlayerHUD : MonoBehaviour
         GameObject borderObj = BuatUIObject("Border", slotObj.transform);
         SetStretchPenuh(borderObj.GetComponent<RectTransform>());
         ui.borderImage = borderObj.AddComponent<Image>();
-        ui.borderImage.sprite = _spriteBorderBulat;
+        ui.borderImage.sprite = WoodUiTheme.SpriteBingkaiKayu;
         ui.borderImage.type = Image.Type.Sliced;
         ui.borderImage.color = warnaBorderNormal;
         ui.borderImage.raycastTarget = false;
@@ -1050,6 +1388,23 @@ public class PlayerHUD : MonoBehaviour
         dotOutline.effectColor = new Color(0f, 0f, 0f, 0.65f);
         dotOutline.effectDistance = new Vector2(1f, -1f);
 
+        // Reticle khusus Aim Down Sight (ADS) Tranquilizer (muncul halus saat tahan Klik Kanan)
+        GameObject adsObj = BuatUIObject("Reticle_ADS_Tranquilizer", transform);
+        RectTransform rtAds = adsObj.GetComponent<RectTransform>();
+        rtAds.anchorMin = new Vector2(0.5f, 0.5f);
+        rtAds.anchorMax = new Vector2(0.5f, 0.5f);
+        rtAds.sizeDelta = new Vector2(96f, 96f);
+        _adsReticleGroup = adsObj.AddComponent<CanvasGroup>();
+        _adsReticleGroup.alpha = 0f;
+        _adsReticleGroup.interactable = false;
+        _adsReticleGroup.blocksRaycasts = false;
+
+        Color warnaGarisAds = new Color(0.98f, 0.84f, 0.28f, 0.92f);
+        BuatGarisReticleAds(adsObj.transform, "GarisAtas", new Vector2(0f, 16f), new Vector2(2f, 16f), warnaGarisAds);
+        BuatGarisReticleAds(adsObj.transform, "GarisBawah", new Vector2(0f, -16f), new Vector2(2f, 16f), warnaGarisAds);
+        BuatGarisReticleAds(adsObj.transform, "GarisKiri", new Vector2(-16f, 0f), new Vector2(16f, 2f), warnaGarisAds);
+        BuatGarisReticleAds(adsObj.transform, "GarisKanan", new Vector2(16f, 0f), new Vector2(16f, 2f), warnaGarisAds);
+
         _panelPromptAmbil = BuatUIObject("Prompt_AmbilItem", transform);
         RectTransform rtPrompt = _panelPromptAmbil.GetComponent<RectTransform>();
         rtPrompt.anchorMin = new Vector2(0.5f, 0.5f);
@@ -1058,9 +1413,7 @@ public class PlayerHUD : MonoBehaviour
         rtPrompt.sizeDelta = new Vector2(540f, 38f);
 
         Image promptBg = _panelPromptAmbil.AddComponent<Image>();
-        promptBg.sprite = _spriteKotakBulat;
-        promptBg.type = Image.Type.Sliced;
-        promptBg.color = new Color(0.05f, 0.08f, 0.12f, 0.86f);
+        WoodUiTheme.TerapkanPapanGelap(promptBg, 0.95f);
         promptBg.raycastTarget = false;
 
         _teksPromptAmbil = BuatTeks(
@@ -1076,107 +1429,242 @@ public class PlayerHUD : MonoBehaviour
         _panelPromptAmbil.SetActive(false);
     }
 
+    private void BangunPanelKoinDanDesaKanan()
+    {
+        // 1. Papan Koin (Ikon Besar di Atas + Angka Jumlah di Bawah, sejajar sebelah kiri papan Api)
+        GameObject koinCard = BuatUIObject("Panel_HUD_KoinBesar", transform);
+        RectTransform rtKoinCard = koinCard.GetComponent<RectTransform>();
+        rtKoinCard.anchorMin = new Vector2(1f, 1f);
+        rtKoinCard.anchorMax = new Vector2(1f, 1f);
+        rtKoinCard.pivot = new Vector2(1f, 1f);
+        rtKoinCard.anchoredPosition = new Vector2(-158f, -26f);
+        rtKoinCard.sizeDelta = new Vector2(118f, 118f);
+
+        Image bgKoin = koinCard.AddComponent<Image>();
+        WoodUiTheme.TerapkanPapanGelap(bgKoin, 0.95f);
+        bgKoin.raycastTarget = false;
+
+        GameObject borderKoinObj = BuatUIObject("BorderKoinBesar", koinCard.transform);
+        SetStretchPenuh(borderKoinObj.GetComponent<RectTransform>());
+        Image borderKoinCard = borderKoinObj.AddComponent<Image>();
+        WoodUiTheme.TerapkanBingkaiKayu(borderKoinCard, new Color(1.00f, 0.82f, 0.30f, 0.78f));
+        borderKoinCard.raycastTarget = false;
+
+        GameObject ikonKoinObj = BuatUIObject("IkonKoinBesar", koinCard.transform);
+        RectTransform rtIkonKoin = ikonKoinObj.GetComponent<RectTransform>();
+        rtIkonKoin.anchorMin = new Vector2(0.5f, 1f);
+        rtIkonKoin.anchorMax = new Vector2(0.5f, 1f);
+        rtIkonKoin.pivot = new Vector2(0.5f, 1f);
+        rtIkonKoin.anchoredPosition = new Vector2(0f, -12f);
+        rtIkonKoin.sizeDelta = new Vector2(58f, 58f);
+        Image imgIkonKoin = ikonKoinObj.AddComponent<Image>();
+        imgIkonKoin.sprite = _spriteIkonKoin;
+        imgIkonKoin.preserveAspect = true;
+        imgIkonKoin.color = Color.white;
+        imgIkonKoin.raycastTarget = false;
+
+        _teksKoinHud = BuatTeks(
+            koinCard.transform,
+            "TeksKoinHud",
+            "0",
+            28,
+            FontStyle.Bold,
+            TextAnchor.MiddleCenter,
+            new Color(1.00f, 0.88f, 0.34f, 1f)
+        );
+        RectTransform rtAngkaKoin = _teksKoinHud.GetComponent<RectTransform>();
+        rtAngkaKoin.anchorMin = new Vector2(0f, 0f);
+        rtAngkaKoin.anchorMax = new Vector2(1f, 0f);
+        rtAngkaKoin.pivot = new Vector2(0.5f, 0f);
+        rtAngkaKoin.anchoredPosition = new Vector2(0f, 18f);
+        rtAngkaKoin.sizeDelta = new Vector2(-10f, 32f);
+        Outline outKoin = _teksKoinHud.gameObject.AddComponent<Outline>();
+        outKoin.effectColor = new Color(0f, 0f, 0f, 0.85f);
+        outKoin.effectDistance = new Vector2(1.4f, -1.4f);
+
+        Text subKoin = BuatTeks(
+            koinCard.transform,
+            "SubLabelKoin",
+            "KOIN",
+            10,
+            FontStyle.Bold,
+            TextAnchor.MiddleCenter,
+            WoodUiTheme.WarnaTeksSubjudul
+        );
+        RectTransform rtSubKoin = subKoin.GetComponent<RectTransform>();
+        rtSubKoin.anchorMin = new Vector2(0f, 0f);
+        rtSubKoin.anchorMax = new Vector2(1f, 0f);
+        rtSubKoin.pivot = new Vector2(0.5f, 0f);
+        rtSubKoin.anchoredPosition = new Vector2(0f, 5f);
+        rtSubKoin.sizeDelta = new Vector2(-10f, 14f);
+
+        // 2. Papan Ringkas Status Desa & Gear Aktif tepat di bawah kedua papan ikon besar
+        GameObject panelObj = BuatUIObject("Panel_HUD_StatusDesa", transform);
+        RectTransform rt = panelObj.GetComponent<RectTransform>();
+        rt.anchorMin = new Vector2(1f, 1f);
+        rt.anchorMax = new Vector2(1f, 1f);
+        rt.pivot = new Vector2(1f, 1f);
+        rt.anchoredPosition = new Vector2(-28f, -152f);
+        rt.sizeDelta = new Vector2(248f, 48f);
+
+        Image bg = panelObj.AddComponent<Image>();
+        WoodUiTheme.TerapkanPapanGelap(bg, 0.94f);
+        bg.raycastTarget = false;
+
+        GameObject borderObj = BuatUIObject("BorderDesa", panelObj.transform);
+        SetStretchPenuh(borderObj.GetComponent<RectTransform>());
+        _borderKoinHud = borderObj.AddComponent<Image>();
+        WoodUiTheme.TerapkanBingkaiKayu(_borderKoinHud, new Color(0.92f, 0.74f, 0.36f, 0.68f));
+        _borderKoinHud.raycastTarget = false;
+
+        _teksStatusDesaHud = BuatTeks(
+            panelObj.transform,
+            "TeksStatusDesaHud",
+            "DI ZONA AMAN DESA",
+            12,
+            FontStyle.Bold,
+            TextAnchor.MiddleCenter,
+            new Color(0.42f, 0.94f, 0.60f, 0.98f)
+        );
+        RectTransform rtDesa = _teksStatusDesaHud.GetComponent<RectTransform>();
+        rtDesa.anchorMin = new Vector2(0f, 0.44f);
+        rtDesa.anchorMax = new Vector2(1f, 1f);
+        rtDesa.offsetMin = new Vector2(10f, 0f);
+        rtDesa.offsetMax = new Vector2(-10f, -3f);
+
+        _teksGearAktifHud = BuatTeks(
+            panelObj.transform,
+            "TeksGearAktifHud",
+            "",
+            10,
+            FontStyle.Bold,
+            TextAnchor.MiddleCenter,
+            new Color(0.52f, 0.92f, 1.0f, 0.95f)
+        );
+        RectTransform rtGear = _teksGearAktifHud.GetComponent<RectTransform>();
+        rtGear.anchorMin = new Vector2(0f, 0f);
+        rtGear.anchorMax = new Vector2(1f, 0.46f);
+        rtGear.offsetMin = new Vector2(10f, 3f);
+        rtGear.offsetMax = new Vector2(-10f, 0f);
+    }
+
+    private void PerbaruiPanelKoinDanDesaKanan()
+    {
+        if (_teksKoinHud == null) return;
+
+        DayCycleEconomyManager econ = DayCycleEconomyManager.Instance;
+        int koin = econ != null ? econ.TotalKoin : 0;
+        string teksKoin = koin.ToString();
+        if (_teksKoinHud.text != teksKoin) _teksKoinHud.text = teksKoin;
+
+        if (_teksStatusDesaHud != null && econ != null)
+        {
+            if (econ.IsPlayerDiDesa)
+            {
+                _teksStatusDesaHud.text = "DI DESA  •  ZONA AMAN";
+                _teksStatusDesaHud.color = new Color(0.42f, 0.94f, 0.60f, 0.98f);
+                if (_borderKoinHud != null) _borderKoinHud.color = new Color(0.38f, 0.90f, 0.56f, 0.72f);
+            }
+            else
+            {
+                bool mendesak = DayNightCycleSystem.Instance != null && DayNightCycleSystem.Instance.JamSaatIni >= 17.5f;
+                _teksStatusDesaHud.text = $"DESA: {Mathf.RoundToInt(econ.JarakKeDesa)} m  (BATAS 19:00)";
+                _teksStatusDesaHud.color = mendesak
+                    ? new Color(1.0f, 0.42f, 0.34f, 1f)
+                    : new Color(1.0f, 0.84f, 0.40f, 0.95f);
+                if (_borderKoinHud != null)
+                {
+                    _borderKoinHud.color = mendesak
+                        ? new Color(1.0f, 0.34f, 0.28f, 0.85f)
+                        : new Color(0.92f, 0.74f, 0.36f, 0.68f);
+                }
+            }
+        }
+
+        if (_teksGearAktifHud != null)
+        {
+            string gear = "";
+            if (playerStats != null && playerStats.PunyaMaskerAsap) gear += "MASKER • ";
+            if (playerStats != null && playerStats.PunyaBootTahanPanas) gear += "BOOT • ";
+            if (playerHotbar != null && playerHotbar.PunyaUpgradeNozzleApar) gear += "NOZZLE+";
+            string trimmed = gear.TrimEnd(' ', '•');
+            if (string.IsNullOrEmpty(trimmed)) trimmed = "Tekan [E] di Toko Desa untuk Gear";
+            if (_teksGearAktifHud.text != trimmed) _teksGearAktifHud.text = trimmed;
+        }
+    }
+
     private void BangunPanelCounterApiKanan()
     {
+        // Papan Api Dipadamkan (Ikon Api Besar di Atas + Angka Jumlah di Bawah)
         GameObject panelObj = BuatUIObject("Panel_HUD_CounterApiKanan", transform);
         _rectPanelCounterKanan = panelObj.GetComponent<RectTransform>();
         _rectPanelCounterKanan.anchorMin = new Vector2(1f, 1f);
         _rectPanelCounterKanan.anchorMax = new Vector2(1f, 1f);
         _rectPanelCounterKanan.pivot = new Vector2(1f, 1f);
-        _rectPanelCounterKanan.anchoredPosition = new Vector2(-28f, -28f);
-        _rectPanelCounterKanan.sizeDelta = new Vector2(292f, 96f);
+        _rectPanelCounterKanan.anchoredPosition = new Vector2(-28f, -26f);
+        _rectPanelCounterKanan.sizeDelta = new Vector2(118f, 118f);
 
         Image bg = panelObj.AddComponent<Image>();
-        bg.sprite = _spriteKotakBulat;
-        bg.type = Image.Type.Sliced;
-        bg.color = new Color(0.05f, 0.07f, 0.11f, 0.82f);
+        WoodUiTheme.TerapkanPapanGelap(bg, 0.95f);
         bg.raycastTarget = false;
 
         GameObject borderObj = BuatUIObject("BorderCounter", panelObj.transform);
         SetStretchPenuh(borderObj.GetComponent<RectTransform>());
         _borderCounterKanan = borderObj.AddComponent<Image>();
-        _borderCounterKanan.sprite = _spriteBorderBulat;
-        _borderCounterKanan.type = Image.Type.Sliced;
-        _borderCounterKanan.color = new Color(1f, 1f, 1f, 0.16f);
+        WoodUiTheme.TerapkanBingkaiKayu(_borderCounterKanan, new Color(0.98f, 0.64f, 0.28f, 0.78f));
         _borderCounterKanan.raycastTarget = false;
 
-        // Lencana Ikon Api di Kiri Panel Counter
-        GameObject badgeObj = BuatUIObject("BadgeApi", panelObj.transform);
-        RectTransform rtBadge = badgeObj.GetComponent<RectTransform>();
-        rtBadge.anchorMin = new Vector2(0f, 0.5f);
-        rtBadge.anchorMax = new Vector2(0f, 0.5f);
-        rtBadge.pivot = new Vector2(0f, 0.5f);
-        rtBadge.anchoredPosition = new Vector2(14f, 0f);
-        rtBadge.sizeDelta = new Vector2(64f, 64f);
-
-        Image badgeBg = badgeObj.AddComponent<Image>();
-        badgeBg.sprite = _spriteKotakBulat;
-        badgeBg.type = Image.Type.Sliced;
-        badgeBg.color = new Color(0.24f, 0.13f, 0.07f, 0.92f);
-        badgeBg.raycastTarget = false;
-
-        GameObject glyphObj = BuatUIObject("IkonApi", badgeObj.transform);
+        // Ikon Api Besar di Bagian Atas Tengah
+        GameObject glyphObj = BuatUIObject("IkonApiBesar", panelObj.transform);
         RectTransform rtGlyph = glyphObj.GetComponent<RectTransform>();
-        rtGlyph.anchorMin = new Vector2(0.5f, 0.5f);
-        rtGlyph.anchorMax = new Vector2(0.5f, 0.5f);
-        rtGlyph.sizeDelta = new Vector2(40f, 40f);
+        rtGlyph.anchorMin = new Vector2(0.5f, 1f);
+        rtGlyph.anchorMax = new Vector2(0.5f, 1f);
+        rtGlyph.pivot = new Vector2(0.5f, 1f);
+        rtGlyph.anchoredPosition = new Vector2(0f, -11f);
+        rtGlyph.sizeDelta = new Vector2(60f, 60f);
         _ikonApiCounterKanan = glyphObj.AddComponent<Image>();
         _ikonApiCounterKanan.sprite = _spriteIkonApi;
         _ikonApiCounterKanan.preserveAspect = true;
         _ikonApiCounterKanan.color = new Color(1.0f, 0.56f, 0.16f, 1f);
         _ikonApiCounterKanan.raycastTarget = false;
 
-        // Label Judul "API DIPADAMKAN"
-        Text lblJudul = BuatTeks(
-            panelObj.transform,
-            "JudulCounter",
-            "API DIPADAMKAN",
-            13,
-            FontStyle.Bold,
-            TextAnchor.UpperLeft,
-            new Color(0.88f, 0.92f, 0.98f, 0.92f)
-        );
-        RectTransform rtJudul = lblJudul.GetComponent<RectTransform>();
-        rtJudul.anchorMin = new Vector2(0f, 0f);
-        rtJudul.anchorMax = new Vector2(1f, 1f);
-        rtJudul.offsetMin = new Vector2(90f, 0f);
-        rtJudul.offsetMax = new Vector2(-14f, -11f);
-
-        // Angka Besar Counter
+        // Angka Besar Jumlah Api Dipadamkan tepat di Bawah Ikon
         _teksAngkaApiPadam = BuatTeks(
             panelObj.transform,
             "AngkaCounter",
             "0",
-            34,
+            28,
             FontStyle.Bold,
-            TextAnchor.MiddleLeft,
-            new Color(1.0f, 0.95f, 0.78f, 1f)
+            TextAnchor.MiddleCenter,
+            WoodUiTheme.WarnaTeksKrem
         );
         RectTransform rtAngka = _teksAngkaApiPadam.GetComponent<RectTransform>();
         rtAngka.anchorMin = new Vector2(0f, 0f);
-        rtAngka.anchorMax = new Vector2(1f, 1f);
-        rtAngka.offsetMin = new Vector2(90f, 18f);
-        rtAngka.offsetMax = new Vector2(-14f, -24f);
+        rtAngka.anchorMax = new Vector2(1f, 0f);
+        rtAngka.pivot = new Vector2(0.5f, 0f);
+        rtAngka.anchoredPosition = new Vector2(0f, 18f);
+        rtAngka.sizeDelta = new Vector2(-10f, 32f);
 
         Outline outAngka = _teksAngkaApiPadam.gameObject.AddComponent<Outline>();
         outAngka.effectColor = new Color(0f, 0f, 0f, 0.85f);
-        outAngka.effectDistance = new Vector2(1.5f, -1.5f);
+        outAngka.effectDistance = new Vector2(1.4f, -1.4f);
 
-        // Info Tambahan Sisa Api Aktif di Bawah Angka
+        // Info Ringkas Sisa Api di Paling Bawah
         _teksSubInfoApiPadam = BuatTeks(
             panelObj.transform,
             "SubInfoApi",
-            "Sisa api aktif: 0",
-            12,
+            "SISA: 0",
+            10,
             FontStyle.Bold,
-            TextAnchor.LowerLeft,
-            new Color(0.72f, 0.80f, 0.90f, 0.88f)
+            TextAnchor.MiddleCenter,
+            WoodUiTheme.WarnaTeksSubjudul
         );
         RectTransform rtSub = _teksSubInfoApiPadam.GetComponent<RectTransform>();
         rtSub.anchorMin = new Vector2(0f, 0f);
-        rtSub.anchorMax = new Vector2(1f, 1f);
-        rtSub.offsetMin = new Vector2(90f, 9f);
-        rtSub.offsetMax = new Vector2(-14f, 0f);
+        rtSub.anchorMax = new Vector2(1f, 0f);
+        rtSub.pivot = new Vector2(0.5f, 0f);
+        rtSub.anchoredPosition = new Vector2(0f, 5f);
+        rtSub.sizeDelta = new Vector2(-10f, 14f);
     }
 
     private void PerbaruiCounterApiKanan(float dt)
@@ -1209,13 +1697,13 @@ public class PlayerHUD : MonoBehaviour
             {
                 if (sisaAktif == 0 && padamSaatIni > 0)
                 {
-                    _teksSubInfoApiPadam.text = "Semua api berhasil padam!";
-                    _teksSubInfoApiPadam.color = new Color(0.32f, 0.96f, 0.58f, 1f);
+                    _teksSubInfoApiPadam.text = "PADAM SEMUA!";
+                    _teksSubInfoApiPadam.color = new Color(0.38f, 0.96f, 0.58f, 1f);
                 }
                 else
                 {
-                    _teksSubInfoApiPadam.text = $"Sisa api menyala: {sisaAktif}";
-                    _teksSubInfoApiPadam.color = new Color(0.76f, 0.83f, 0.92f, 0.90f);
+                    _teksSubInfoApiPadam.text = $"SISA: {sisaAktif}";
+                    _teksSubInfoApiPadam.color = WoodUiTheme.WarnaTeksSubjudul;
                 }
             }
         }
@@ -1635,13 +2123,17 @@ public class PlayerHUD : MonoBehaviour
             case JenisItemTangan.Cangkul:
                 return slot.toolBawaanPermanen ? "Klik Kiri: Cangkul Sekat Bakar & Gambut" : "Klik Kiri: Cangkul Sekat & Gambut  •  [G] Jatuhkan";
             case JenisItemTangan.Jaring:
-                return slot.toolBawaanPermanen ? "Klik Kiri: Ayunkan Jaring" : "Klik Kiri: Ayunkan Jaring  •  [G] Jatuhkan";
+                return slot.toolBawaanPermanen ? "Klik Kiri / [E]: Selamatkan Satwa Hijau" : "Klik Kiri / [E]: Selamatkan Satwa Hijau  •  [G] Jatuhkan";
             case JenisItemTangan.Peta:
                 return slot.toolBawaanPermanen ? "Klik Kiri / [M]: Buka Peta Wilayah" : "Klik Kiri / [M]: Buka Peta  •  [G] Jatuhkan";
             case JenisItemTangan.Medkit:
                 return "Klik Kiri: Pulihkan +45% Health  •  [I] Inventory  •  [G] Jatuhkan";
             case JenisItemTangan.TabungOksigen:
                 return "Klik Kiri: Isi +65% Oksigen & Jernihkan Pandangan  •  [G] Jatuhkan";
+            case JenisItemTangan.Tranquilizer:
+                return "Klik Kiri: Tembak Bius  •  Tahan Klik Kanan: Bidik (ADS)  •  [G] Jatuhkan";
+            case JenisItemTangan.Tali:
+                return "Klik Kiri / [E]: Ikat Hewan Terbius  •  [G] Jatuhkan";
             default:
                 return slot.toolBawaanPermanen ? "Klik Kiri: Pakai" : "Klik Kiri: Pakai  •  [G] Jatuhkan";
         }
@@ -1723,6 +2215,16 @@ public class PlayerHUD : MonoBehaviour
             return;
         }
 
+        // Prompt interaksi NPC Kepala Desa & Toko Peralatan Desa
+        if (VillageShopSystem.Instance != null && !string.IsNullOrEmpty(VillageShopSystem.Instance.PromptInteraksiDesa))
+        {
+            if (!_panelPromptAmbil.activeSelf) _panelPromptAmbil.SetActive(true);
+            string labelDesa = VillageShopSystem.Instance.PromptInteraksiDesa;
+            if (_teksPromptAmbil.text != labelDesa) _teksPromptAmbil.text = labelDesa;
+            _teksPromptAmbil.color = VillageShopSystem.Instance.WarnaPromptInteraksiDesa;
+            return;
+        }
+
         // Prompt interaksi [E] Isi Air ketika pemain memegang Ember Air dan menghadap/berada di tepi air sungai
         if (playerHotbar != null && playerHotbar.SedangMenatapAirUntukEmber)
         {
@@ -1782,12 +2284,30 @@ public class PlayerHUD : MonoBehaviour
             Color warnaHewan;
             if (binatang.BisaDiselamatkan)
             {
-                labelHewan = $"[E] Selamatkan {binatang.namaTampil}  •  (atau gunakan Jaring)";
-                warnaHewan = new Color(0.24f, 0.94f, 0.56f, 1f);
+                bool sedangPegangJaring = playerHotbar != null &&
+                                          playerHotbar.SlotAktif != null &&
+                                          !playerHotbar.SlotAktif.IsKosong &&
+                                          playerHotbar.SlotAktif.jenisItem == JenisItemTangan.Jaring;
+                if (sedangPegangJaring)
+                {
+                    labelHewan = "[Klik Kiri / E] Selamatkan dengan Jaring";
+                    warnaHewan = new Color(0.24f, 0.94f, 0.56f, 1f);
+                }
+                else
+                {
+                    string labelJaring = FormatLabelAlatDiHotbar(JenisItemTangan.Jaring, "Jaring", "Tepi Sungai");
+                    labelHewan = $"Satwa Jinak — Wajib gunakan {labelJaring}";
+                    warnaHewan = new Color(1.0f, 0.78f, 0.28f, 1f);
+                }
+            }
+            else if (binatang.SedangTerbius)
+            {
+                labelHewan = "[E] / Klik Kiri dengan Tali: Ikat hewan";
+                warnaHewan = new Color(0.98f, 0.78f, 0.22f, 1f);
             }
             else
             {
-                labelHewan = $"HEWAN BUAS ({binatang.namaTampil}) — TIDAK BISA DISELAMATKAN!";
+                labelHewan = "Semprot APAR/Air agar menjauh  •  Tembak Tranquilizer";
                 warnaHewan = new Color(1.0f, 0.30f, 0.38f, 1f);
             }
 
@@ -1800,6 +2320,31 @@ public class PlayerHUD : MonoBehaviour
         {
             _panelPromptAmbil.SetActive(false);
         }
+    }
+
+    private void BuatGarisReticleAds(Transform parent, string nama, Vector2 pos, Vector2 ukuran, Color warna)
+    {
+        GameObject obj = BuatUIObject(nama, parent);
+        RectTransform rt = obj.GetComponent<RectTransform>();
+        rt.anchorMin = new Vector2(0.5f, 0.5f);
+        rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = pos;
+        rt.sizeDelta = ukuran;
+
+        Image img = obj.AddComponent<Image>();
+        img.color = warna;
+        img.raycastTarget = false;
+
+        Outline ol = obj.AddComponent<Outline>();
+        ol.effectColor = new Color(0f, 0f, 0f, 0.78f);
+        ol.effectDistance = new Vector2(1f, -1f);
+    }
+
+    private void PerbaruiReticleAds()
+    {
+        if (_adsReticleGroup == null) return;
+        float targetAlpha = playerHotbar != null ? playerHotbar.ProgresBidikTranquilizer : 0f;
+        _adsReticleGroup.alpha = targetAlpha;
     }
 
     private void PerbaruiVignetteBahaya(float dt)
@@ -1875,8 +2420,68 @@ public class PlayerHUD : MonoBehaviour
         _spriteIkonTabungO2 = BuatSpriteIkonTabungOksigen(64);
         _spriteIkonKapak = BuatSpriteIkonKapak(64);
         _spriteIkonUmum = BuatSpriteIkonItemUmum(64);
+        _spriteIkonTranquilizer = BuatSpriteIkonTranquilizer(64);
+        _spriteIkonTali = BuatSpriteIkonTali(64);
         _spriteIkonMatahari = BuatSpriteIkonMatahari(48);
         _spriteIkonBulanSabit = BuatSpriteIkonBulanSabit(48);
+        _spriteIkonKoin = BuatSpriteIkonKoin(64);
+    }
+
+    private Sprite BuatSpriteIkonKoin(int size)
+    {
+        Texture2D tex = BuatKanvasKosong(size);
+        Vector2 c = new Vector2(size * 0.5f, size * 0.5f);
+        float rLuar = size * 0.44f;
+        float rCincin = size * 0.34f;
+        float rInti = size * 0.30f;
+
+        Color emasTepian = new Color(0.82f, 0.56f, 0.10f, 1f);
+        Color emasTerang = new Color(1.00f, 0.88f, 0.30f, 1f);
+        Color emasSedang = new Color(0.95f, 0.72f, 0.16f, 1f);
+        Color kilau = new Color(1.00f, 0.98f, 0.78f, 1f);
+
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                Vector2 p = new Vector2(x + 0.5f, y + 0.5f);
+                float d = Vector2.Distance(p, c);
+                float alpha = Mathf.Clamp01(rLuar - d + 0.8f);
+                if (alpha <= 0.01f) continue;
+
+                float grad = Mathf.Clamp01((p.y - p.x * 0.35f) / size + 0.35f);
+                Color col;
+                if (d > rCincin)
+                {
+                    col = Color.Lerp(emasTepian, emasTerang, grad);
+                }
+                else if (d > rInti)
+                {
+                    col = emasTepian;
+                }
+                else
+                {
+                    col = Color.Lerp(emasSedang, emasTerang, grad);
+                    // Lambang berlian/bintang timbul di tengah koin
+                    float dx = Mathf.Abs(p.x - c.x);
+                    float dy = Mathf.Abs(p.y - c.y);
+                    if (dx * 1.15f + dy * 0.82f < size * 0.16f)
+                    {
+                        col = Color.Lerp(col, kilau, 0.78f);
+                    }
+                    // Kilau diagonal halus di sisi kiri-atas koin
+                    if (p.y > c.y + size * 0.06f && p.x < c.x - size * 0.04f && d < rInti - 1f)
+                    {
+                        col = Color.Lerp(col, kilau, 0.30f);
+                    }
+                }
+
+                col.a = alpha;
+                tex.SetPixel(x, y, col);
+            }
+        }
+
+        return DaftarkanSprite(tex, Vector4.zero);
     }
 
     private Sprite BuatSpriteIkonMatahari(int size)
@@ -1947,6 +2552,8 @@ public class PlayerHUD : MonoBehaviour
             case JenisItemTangan.TabungOksigen: return _spriteIkonTabungO2;
             case JenisItemTangan.Kapak: return _spriteIkonKapak;
             case JenisItemTangan.AlatUmum: return _spriteIkonUmum;
+            case JenisItemTangan.Tranquilizer: return _spriteIkonTranquilizer;
+            case JenisItemTangan.Tali: return _spriteIkonTali;
             default: return _spriteTanganKosong;
         }
     }
@@ -2250,6 +2857,38 @@ public class PlayerHUD : MonoBehaviour
     {
         Texture2D tex = BuatKanvasKosong(size);
         IsiKotakHalus(tex, size * 0.50f, size * 0.50f, size * 0.52f, size * 0.52f, 8f);
+        return DaftarkanSprite(tex, Vector4.zero);
+    }
+
+    private Sprite BuatSpriteIkonTranquilizer(int size)
+    {
+        Texture2D tex = BuatKanvasKosong(size);
+        // Laras horizontal
+        IsiGarisTebal(tex, new Vector2(size * 0.32f, size * 0.58f), new Vector2(size * 0.78f, size * 0.58f), size * 0.08f);
+        // Badan & popor
+        IsiKotakHalus(tex, size * 0.36f, size * 0.52f, size * 0.34f, size * 0.18f, 4f);
+        // Pegangan bawah
+        IsiGarisTebal(tex, new Vector2(size * 0.34f, size * 0.48f), new Vector2(size * 0.26f, size * 0.24f), size * 0.09f);
+        // Ujung jarum bius segitiga kecil di depan laras
+        IsiSegitiga(
+            tex,
+            new Vector2(size * 0.78f, size * 0.64f),
+            new Vector2(size * 0.78f, size * 0.52f),
+            new Vector2(size * 0.92f, size * 0.58f)
+        );
+        return DaftarkanSprite(tex, Vector4.zero);
+    }
+
+    private Sprite BuatSpriteIkonTali(int size)
+    {
+        Texture2D tex = BuatKanvasKosong(size);
+        Vector2 pusat = new Vector2(size * 0.48f, size * 0.52f);
+        // 3 cincin gulungan tali konsentris
+        IsiCincinAtauLingkaran(tex, pusat, size * 0.34f, size * 0.065f);
+        IsiCincinAtauLingkaran(tex, pusat, size * 0.23f, size * 0.060f);
+        IsiCincinAtauLingkaran(tex, pusat, size * 0.13f, size * 0.055f);
+        // Ujung tali menjuntai ke kanan bawah
+        IsiGarisTebal(tex, new Vector2(size * 0.66f, size * 0.32f), new Vector2(size * 0.86f, size * 0.16f), size * 0.065f);
         return DaftarkanSprite(tex, Vector4.zero);
     }
 

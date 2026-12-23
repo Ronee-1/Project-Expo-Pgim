@@ -53,6 +53,9 @@ public class RandomFlammableTreeSpawner : MonoBehaviour
     [SerializeField] private float jarakMaksJangkauanPandang = 135f;
     [SerializeField] private float jarakAntarPohonMinimum = 52f;
     [SerializeField] private float radiusCekRintanganBangunan = 4.2f;
+    [Tooltip("Radius zona aman di sekitar area Desa yang 100% bebas dari titik kebakaran (pohon maupun api gambut).")]
+    [SerializeField] private float radiusBebasApiDesa = 95f;
+    [SerializeField] private float marginTambahanDariRumahDesa = 48f;
 
     [Header("Konfigurasi Titik Api Gambut Random (PeatFire)")]
     [SerializeField] private bool spawnApiGambutRandom = true;
@@ -70,12 +73,25 @@ public class RandomFlammableTreeSpawner : MonoBehaviour
     [SerializeField] private bool gunakanSeedTetap = false;
     [SerializeField] private int nilaiSeedTetap = 12345;
 
+    [Header("Integrasi Story Awal")]
+    [Tooltip("Jika aktif, kebakaran tidak langsung muncul di awal Hari 1 sampai pemain memasuki hutan.")]
+    public bool tundaSpawnAwalUntukStory = true;
+
     private readonly List<FlammableTree> _pohonHasilSpawn = new List<FlammableTree>();
     private readonly List<PeatFire> _gambutHasilSpawn = new List<PeatFire>();
+    private readonly List<PeatFire> _gambutStatisTertunda = new List<PeatFire>();
     private readonly List<Vector3> _posisiTerpakai = new List<Vector3>();
     private float _timerPenyalaanAcak;
     private int _frameTerakhirSpawn = -100;
+    private bool _kebakaranAktif;
+    private bool _modeSatuTitikHariPertama;
 
+    private bool _zonaDesaTerhitung;
+    private Vector3 _pusatDesa;
+    private Bounds _boundsDesa;
+    private bool _adaBoundsDesa;
+
+    public bool KebakaranAktif => _kebakaranAktif;
     public IReadOnlyList<FlammableTree> DaftarPohonRandom => _pohonHasilSpawn;
 
     private void Awake()
@@ -90,10 +106,156 @@ public class RandomFlammableTreeSpawner : MonoBehaviour
 
     private void Start()
     {
+        if (tundaSpawnAwalUntukStory)
+        {
+            SembunyikanSemuaApiSementara();
+            return;
+        }
+
         if (Time.frameCount != _frameTerakhirSpawn)
         {
             SpawnPohonTerbakarRandom();
         }
+    }
+
+    /// <summary>
+    /// Menyembunyikan / membersihkan seluruh titik kebakaran agar awal Hari 1 hutan masih tenang
+    /// sampai pemain masuk ke hutan dan menemukan titik kebakaran pertama.
+    /// </summary>
+    public void SembunyikanSemuaApiSementara()
+    {
+        _kebakaranAktif = false;
+        _modeSatuTitikHariPertama = false;
+        _timerPenyalaanAcak = 0f;
+        BersihkanPohonHasilSpawnSebelumnya();
+
+        _gambutStatisTertunda.Clear();
+        PeatFire[] semuaGambut = FindObjectsByType<PeatFire>(FindObjectsInactive.Include);
+        for (int i = 0; i < semuaGambut.Length; i++)
+        {
+            PeatFire pf = semuaGambut[i];
+            if (pf != null && pf.gameObject.activeSelf)
+            {
+                _gambutStatisTertunda.Add(pf);
+                pf.gameObject.SetActive(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Khusus Hari 1 setelah cutscene kebakaran di tengah hutan:
+    /// Hanya memunculkan TEPAT 1 titik kebakaran (pohon terbakar) tanpa api gambut maupun penyalaan acak lainnya.
+    /// </summary>
+    public void SpawnSatuTitikApiHariPertama(Vector3 posisiAcuan)
+    {
+        _frameTerakhirSpawn = Time.frameCount;
+        _timerPenyalaanAcak = 0f;
+        _kebakaranAktif = true;
+        _modeSatuTitikHariPertama = true;
+
+        HitungZonaBebasApiDesa();
+        BersihkanPohonHasilSpawnSebelumnya();
+
+        // Pastikan seluruh PeatFire statis tetap nonaktif pada Hari 1 (baru aktif mulai Hari 2)
+        PeatFire[] semuaGambut = FindObjectsByType<PeatFire>(FindObjectsInactive.Include);
+        for (int i = 0; i < semuaGambut.Length; i++)
+        {
+            PeatFire pf = semuaGambut[i];
+            if (pf != null && pf.gameObject.activeSelf)
+            {
+                if (!_gambutStatisTertunda.Contains(pf)) _gambutStatisTertunda.Add(pf);
+                pf.gameObject.SetActive(false);
+            }
+        }
+
+        // Pastikan tidak ada FlammableTree statis lain menyala
+        FlammableTree[] pohonStatis = FindObjectsByType<FlammableTree>(FindObjectsInactive.Include);
+        for (int i = 0; i < pohonStatis.Length; i++)
+        {
+            FlammableTree ft = pohonStatis[i];
+            if (ft == null) continue;
+            if (ft.gameObject.name.IndexOf("Campfire", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+            ft.PadamkanSeketika();
+            ft.gameObject.SetActive(false);
+        }
+
+        Terrain[] daftarTerrain = Terrain.activeTerrains;
+        if (daftarTerrain == null || daftarTerrain.Length == 0)
+        {
+            daftarTerrain = FindObjectsByType<Terrain>();
+        }
+        if (daftarTerrain == null || daftarTerrain.Length == 0) return;
+
+        int seed = Guid.NewGuid().GetHashCode() ^ Environment.TickCount;
+        System.Random rng = new System.Random(seed);
+
+        Vector3 titikApi = Vector3.zero;
+        bool dapat = CariTitikValidSekitarPusat(rng, daftarTerrain, posisiAcuan, 22f, 52f, out titikApi);
+        if (!dapat)
+        {
+            dapat = CariTitikValidSekitarPusat(rng, daftarTerrain, posisiAcuan, 16f, 95f, out titikApi);
+        }
+        if (!dapat)
+        {
+            dapat = CariTitikValidSeluruhTerrain(rng, daftarTerrain, true, posisiAcuan, out titikApi);
+        }
+
+        if (dapat)
+        {
+            _posisiTerpakai.Add(titikApi);
+            BuatSatuPohonDiTitik(rng, titikApi, true, 0);
+        }
+    }
+
+    /// <summary>
+    /// Memunculkan titik kebakaran yang JAUH LEBIH BANYAK setelah cutscene pelaku pembakar hutan di Hari 2+
+    /// (termasuk 1-2 pohon langsung menyala di dekat titik pembakaran pelaku + banyak titik api &amp; gambut lain di hutan).
+    /// </summary>
+    public void SpawnKebakaranBesarHariKedua(Vector3 pusatAksiPembakar)
+    {
+        int oldMinTotal = jumlahTotalPohonMin;
+        int oldMaxTotal = jumlahTotalPohonMaks;
+        int oldMinBakar = jumlahAwalTerbakarMin;
+        int oldMaxBakar = jumlahAwalTerbakarMaks;
+        int oldMinGambut = jumlahApiGambutMin;
+        int oldMaxGambut = jumlahApiGambutMaks;
+        int oldBatasMaks = batasMaksTerbakarBersamaan;
+
+        // Tingkatkan jumlah titik api secara signifikan mulai Hari 2+
+        jumlahTotalPohonMin = Mathf.Max(9, oldMinTotal + 4);
+        jumlahTotalPohonMaks = Mathf.Max(12, oldMaxTotal + 4);
+        jumlahAwalTerbakarMin = Mathf.Max(6, oldMinBakar + 3);
+        jumlahAwalTerbakarMaks = Mathf.Max(9, oldMaxBakar + 4);
+        jumlahApiGambutMin = Mathf.Max(7, oldMinGambut + 1);
+        jumlahApiGambutMaks = Mathf.Max(11, oldMaxGambut + 2);
+        batasMaksTerbakarBersamaan = Mathf.Max(9, oldBatasMaks + 4);
+
+        SpawnPohonTerbakarRandom();
+
+        // Pastikan tepat di dekat pelaku pembakar hutan ada 1 pohon langsung berkobar agar cutscene dramatis
+        if (pusatAksiPembakar != Vector3.zero)
+        {
+            Terrain[] daftarTerrain = Terrain.activeTerrains;
+            if (daftarTerrain == null || daftarTerrain.Length == 0) daftarTerrain = FindObjectsByType<Terrain>();
+            if (daftarTerrain != null && daftarTerrain.Length > 0)
+            {
+                System.Random rng = new System.Random(Guid.NewGuid().GetHashCode() ^ Environment.TickCount);
+                if (CariTitikValidSekitarPusat(rng, daftarTerrain, pusatAksiPembakar, 4.5f, 16f, out Vector3 titikDekatPelaku))
+                {
+                    _posisiTerpakai.Add(titikDekatPelaku);
+                    BuatSatuPohonDiTitik(rng, titikDekatPelaku, true, _pohonHasilSpawn.Count);
+                }
+            }
+        }
+
+        // Kembalikan nilai serialized default agar aset scene tetap bersih
+        jumlahTotalPohonMin = oldMinTotal;
+        jumlahTotalPohonMaks = oldMaxTotal;
+        jumlahAwalTerbakarMin = oldMinBakar;
+        jumlahAwalTerbakarMaks = oldMaxBakar;
+        jumlahApiGambutMin = oldMinGambut;
+        jumlahApiGambutMaks = oldMaxGambut;
+        batasMaksTerbakarBersamaan = oldBatasMaks;
     }
 
     private void OnDestroy()
@@ -103,7 +265,7 @@ public class RandomFlammableTreeSpawner : MonoBehaviour
 
     private void Update()
     {
-        if (!GameMenuController.IsGameplayActive)
+        if (!GameMenuController.IsGameplayActive || !_kebakaranAktif || _modeSatuTitikHariPertama)
             return;
 
         if (!nyalakanPohonAcakBerkala || _pohonHasilSpawn.Count == 0)
@@ -122,6 +284,28 @@ public class RandomFlammableTreeSpawner : MonoBehaviour
     {
         _frameTerakhirSpawn = Time.frameCount;
         _timerPenyalaanAcak = 0f;
+        _kebakaranAktif = true;
+        _modeSatuTitikHariPertama = false;
+
+        HitungZonaBebasApiDesa();
+
+        // Aktifkan kembali titik PeatFire statis yang sempat ditunda, KECUALI yang berada di sekitaran Desa!
+        for (int i = 0; i < _gambutStatisTertunda.Count; i++)
+        {
+            PeatFire pf = _gambutStatisTertunda[i];
+            if (pf == null) continue;
+            if (ApakahDalamZonaBebasApiDesa(pf.transform.position.x, pf.transform.position.z))
+            {
+                pf.gameObject.SetActive(false);
+                continue;
+            }
+            pf.gameObject.SetActive(true);
+            pf.ResetKeKondisiAwal();
+        }
+        _gambutStatisTertunda.Clear();
+
+        // Pastikan tidak ada PeatFire / FlammableTree statis lain di scene yang menyala di sekitaran Desa
+        NonaktifkanApiStatisDiSekitarDesa();
 
         BersihkanPohonHasilSpawnSebelumnya();
 
@@ -399,6 +583,10 @@ public class RandomFlammableTreeSpawner : MonoBehaviour
         if (kemiringan > 24f)
             return false;
 
+        // Jangan pernah memunculkan api gambut di sekitaran area Desa
+        if (ApakahDalamZonaBebasApiDesa(wx, wz))
+            return false;
+
         if (adaPlayer)
         {
             float dx = wx - posisiPlayer.x;
@@ -608,6 +796,10 @@ public class RandomFlammableTreeSpawner : MonoBehaviour
 
         Vector3 kandidat = new Vector3(wx, wy, wz);
 
+        // Jangan pernah memunculkan pohon terbakar di sekitaran area Desa
+        if (ApakahDalamZonaBebasApiDesa(wx, wz))
+            return false;
+
         if (adaPlayer)
         {
             float dx = wx - posisiPlayer.x;
@@ -681,5 +873,104 @@ public class RandomFlammableTreeSpawner : MonoBehaviour
 
         CharacterController cc = FindAnyObjectByType<CharacterController>();
         return cc != null ? cc.transform : null;
+    }
+
+    private void HitungZonaBebasApiDesa()
+    {
+        _pusatDesa = new Vector3(-198f, 12f, 182f);
+        _adaBoundsDesa = false;
+
+        if (DayCycleEconomyManager.Instance != null)
+        {
+            DayCycleEconomyManager.Instance.HitungPusatDesa();
+            _pusatDesa = DayCycleEconomyManager.Instance.PusatDesa;
+        }
+
+        GameObject desa = GameObject.Find("Desa");
+        if (desa == null) desa = GameObject.Find("desa");
+
+        if (desa != null && desa.activeInHierarchy)
+        {
+            Renderer[] renderers = desa.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                if (renderers[i] == null) continue;
+                if (!_adaBoundsDesa)
+                {
+                    _boundsDesa = renderers[i].bounds;
+                    _adaBoundsDesa = true;
+                }
+                else
+                {
+                    _boundsDesa.Encapsulate(renderers[i].bounds);
+                }
+            }
+
+            if (_adaBoundsDesa)
+            {
+                _pusatDesa = _boundsDesa.center;
+            }
+            else
+            {
+                _pusatDesa = desa.transform.position;
+            }
+        }
+
+        _zonaDesaTerhitung = true;
+    }
+
+    private bool ApakahDalamZonaBebasApiDesa(float wx, float wz)
+    {
+        if (!_zonaDesaTerhitung)
+        {
+            HitungZonaBebasApiDesa();
+        }
+
+        float dx = wx - _pusatDesa.x;
+        float dz = wz - _pusatDesa.z;
+        float r = Mathf.Max(40f, radiusBebasApiDesa);
+        if ((dx * dx + dz * dz) <= (r * r))
+        {
+            return true;
+        }
+
+        if (_adaBoundsDesa)
+        {
+            float m = Mathf.Max(20f, marginTambahanDariRumahDesa);
+            if (wx >= _boundsDesa.min.x - m && wx <= _boundsDesa.max.x + m &&
+                wz >= _boundsDesa.min.z - m && wz <= _boundsDesa.max.z + m)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void NonaktifkanApiStatisDiSekitarDesa()
+    {
+        PeatFire[] semuaGambut = FindObjectsByType<PeatFire>(FindObjectsInactive.Include);
+        for (int i = 0; i < semuaGambut.Length; i++)
+        {
+            PeatFire pf = semuaGambut[i];
+            if (pf == null) continue;
+            if (ApakahDalamZonaBebasApiDesa(pf.transform.position.x, pf.transform.position.z))
+            {
+                pf.gameObject.SetActive(false);
+            }
+        }
+
+        FlammableTree[] semuaPohon = FindObjectsByType<FlammableTree>(FindObjectsInactive.Include);
+        for (int i = 0; i < semuaPohon.Length; i++)
+        {
+            FlammableTree ft = semuaPohon[i];
+            if (ft == null) continue;
+            if (ft.gameObject.name.IndexOf("Campfire", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+            if (ApakahDalamZonaBebasApiDesa(ft.transform.position.x, ft.transform.position.z))
+            {
+                ft.PadamkanSeketika();
+                ft.gameObject.SetActive(false);
+            }
+        }
     }
 }

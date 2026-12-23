@@ -809,16 +809,12 @@ public class PlayerInventorySystem : MonoBehaviour
         rtCard.sizeDelta = new Vector2(1060f, 650f);
 
         Image cardBg = card.AddComponent<Image>();
-        cardBg.sprite = _spriteKotakBulat;
-        cardBg.type = Image.Type.Sliced;
-        cardBg.color = new Color(0.06f, 0.08f, 0.13f, 0.96f);
+        WoodUiTheme.TerapkanPapanUtama(cardBg, 0.98f);
 
         GameObject borderObj = BuatUIObject("CardBorder", card.transform);
         SetStretchPenuh(borderObj.GetComponent<RectTransform>());
         Image borderImg = borderObj.AddComponent<Image>();
-        borderImg.sprite = _spriteBorderBulat;
-        borderImg.type = Image.Type.Sliced;
-        borderImg.color = new Color(0.98f, 0.76f, 0.24f, 0.45f);
+        WoodUiTheme.TerapkanBingkaiKayu(borderImg, new Color(0.96f, 0.76f, 0.36f, 0.80f));
         borderImg.raycastTarget = false;
 
         // Header
@@ -850,7 +846,7 @@ public class PlayerInventorySystem : MonoBehaviour
             "TUTUP [ESC]",
             new Vector2(936f, -44f),
             new Vector2(180f, 40f),
-            new Color(0.24f, 0.12f, 0.14f, 0.95f),
+            WoodUiTheme.WarnaTombolBahaya,
             () => TutupInventory(true)
         );
 
@@ -917,16 +913,12 @@ public class PlayerInventorySystem : MonoBehaviour
         rtDet.sizeDelta = new Vector2(468f, 520f);
 
         Image detBg = detailCard.AddComponent<Image>();
-        detBg.sprite = _spriteKotakBulat;
-        detBg.type = Image.Type.Sliced;
-        detBg.color = new Color(0.04f, 0.06f, 0.10f, 0.88f);
+        WoodUiTheme.TerapkanPapanGelap(detBg, 0.95f);
 
         GameObject detBorder = BuatUIObject("DetailBorder", detailCard.transform);
         SetStretchPenuh(detBorder.GetComponent<RectTransform>());
         Image detBorderImg = detBorder.AddComponent<Image>();
-        detBorderImg.sprite = _spriteBorderBulat;
-        detBorderImg.type = Image.Type.Sliced;
-        detBorderImg.color = new Color(1f, 1f, 1f, 0.12f);
+        WoodUiTheme.TerapkanBingkaiKayu(detBorderImg, new Color(0.84f, 0.64f, 0.34f, 0.62f));
         detBorderImg.raycastTarget = false;
 
         // Kotak Ikon Besar
@@ -938,9 +930,7 @@ public class PlayerInventorySystem : MonoBehaviour
         rtBox.anchoredPosition = new Vector2(22f, -22f);
         rtBox.sizeDelta = new Vector2(88f, 88f);
         Image boxBg = boxIkon.AddComponent<Image>();
-        boxBg.sprite = _spriteKotakBulat;
-        boxBg.type = Image.Type.Sliced;
-        boxBg.color = new Color(0.10f, 0.13f, 0.20f, 0.95f);
+        WoodUiTheme.TerapkanPapanUtama(boxBg, 0.96f);
 
         GameObject ikonDetObj = BuatUIObject("IkonDetail", boxIkon.transform);
         RectTransform rtIkonDet = ikonDetObj.GetComponent<RectTransform>();
@@ -1016,10 +1006,10 @@ public class PlayerInventorySystem : MonoBehaviour
         rtST.offsetMax = new Vector2(-22f, -270f);
 
         // Tombol-tombol Aksi
-        _btnPakai = BuatTombolAksi(detailCard.transform, "Btn_Pakai", "PAKAI / PEGANG", new Vector2(234f, -328f), new Vector2(424f, 44f), new Color(0.14f, 0.48f, 0.30f, 0.98f), PakaiItemTerpilih, out _lblBtnPakai);
-        _btnPindah = BuatTombolAksi(detailCard.transform, "Btn_Pindah", "PINDAH KE HOTBAR", new Vector2(234f, -380f), new Vector2(424f, 42f), new Color(0.15f, 0.25f, 0.40f, 0.96f), () => PindahCepatSlot(_seleksiDiHotbar, _indexSeleksi), out _lblBtnPindah);
-        _btnTukar = BuatTombolAksi(detailCard.transform, "Btn_Tukar", "TUKAR POSISI SLOT", new Vector2(234f, -430f), new Vector2(424f, 42f), new Color(0.22f, 0.22f, 0.30f, 0.96f), ToggleModeTukarDariTombol, out _lblBtnTukar);
-        _btnJatuhkan = BuatTombolAksi(detailCard.transform, "Btn_Jatuhkan", "JATUHKAN ITEM KE TANAH", new Vector2(234f, -480f), new Vector2(424f, 40f), new Color(0.44f, 0.16f, 0.16f, 0.96f), JatuhkanItemTerpilih);
+        _btnPakai = BuatTombolAksi(detailCard.transform, "Btn_Pakai", "PAKAI / PEGANG", new Vector2(234f, -328f), new Vector2(424f, 44f), WoodUiTheme.WarnaTombolHijau, PakaiItemTerpilih, out _lblBtnPakai);
+        _btnPindah = BuatTombolAksi(detailCard.transform, "Btn_Pindah", "PINDAH KE HOTBAR", new Vector2(234f, -380f), new Vector2(424f, 42f), WoodUiTheme.WarnaTombolUtama, () => PindahCepatSlot(_seleksiDiHotbar, _indexSeleksi), out _lblBtnPindah);
+        _btnTukar = BuatTombolAksi(detailCard.transform, "Btn_Tukar", "TUKAR POSISI SLOT", new Vector2(234f, -430f), new Vector2(424f, 42f), WoodUiTheme.WarnaTombolNormal, ToggleModeTukarDariTombol, out _lblBtnTukar);
+        _btnJatuhkan = BuatTombolAksi(detailCard.transform, "Btn_Jatuhkan", "JATUHKAN ITEM KE TANAH", new Vector2(234f, -480f), new Vector2(424f, 40f), WoodUiTheme.WarnaTombolBahaya, JatuhkanItemTerpilih);
 
         BangunDragGhostUI();
     }
@@ -1108,16 +1098,16 @@ public class PlayerInventorySystem : MonoBehaviour
         rt.sizeDelta = new Vector2(ukuran, ukuran);
 
         ui.bgImage = go.AddComponent<Image>();
-        ui.bgImage.sprite = _spriteKotakBulat;
+        ui.bgImage.sprite = WoodUiTheme.SpritePapanGelap;
         ui.bgImage.type = Image.Type.Sliced;
-        ui.bgImage.color = new Color(0.09f, 0.12f, 0.18f, 0.92f);
+        ui.bgImage.color = WoodUiTheme.WarnaTintSlotNormal;
 
         GameObject borderObj = BuatUIObject("Border", go.transform);
         SetStretchPenuh(borderObj.GetComponent<RectTransform>());
         ui.borderImage = borderObj.AddComponent<Image>();
-        ui.borderImage.sprite = _spriteBorderBulat;
+        ui.borderImage.sprite = WoodUiTheme.SpriteBingkaiKayu;
         ui.borderImage.type = Image.Type.Sliced;
-        ui.borderImage.color = new Color(1f, 1f, 1f, 0.16f);
+        ui.borderImage.color = new Color(0.84f, 0.64f, 0.34f, 0.55f);
         ui.borderImage.raycastTarget = false;
 
         GameObject ikonObj = BuatUIObject("Ikon", go.transform);
@@ -1223,38 +1213,38 @@ public class PlayerInventorySystem : MonoBehaviour
 
         if (targetHoverDrag)
         {
-            ui.bgImage.color = new Color(0.11f, 0.30f, 0.26f, 0.98f);
+            ui.bgImage.color = new Color(0.72f, 1.00f, 0.84f, 0.98f);
             ui.borderImage.color = new Color(0.32f, 0.96f, 0.68f, 1f);
         }
         else if (sumberDrag)
         {
-            ui.bgImage.color = new Color(0.06f, 0.08f, 0.12f, 0.72f);
-            ui.borderImage.color = new Color(1f, 1f, 1f, 0.22f);
+            ui.bgImage.color = new Color(0.60f, 0.54f, 0.48f, 0.72f);
+            ui.borderImage.color = new Color(0.95f, 0.85f, 0.65f, 0.35f);
         }
         else if (sumberTukar)
         {
-            ui.bgImage.color = new Color(0.10f, 0.28f, 0.36f, 0.96f);
+            ui.bgImage.color = new Color(0.70f, 0.94f, 1.00f, 0.98f);
             ui.borderImage.color = new Color(0.32f, 0.92f, 1f, 1f);
         }
         else if (terpilih)
         {
-            ui.bgImage.color = new Color(0.16f, 0.22f, 0.32f, 0.96f);
-            ui.borderImage.color = new Color(0.98f, 0.78f, 0.22f, 1f);
+            ui.bgImage.color = WoodUiTheme.WarnaTintSlotAktif;
+            ui.borderImage.color = new Color(1.00f, 0.82f, 0.26f, 1f);
         }
         else if (_sedangDrag)
         {
-            ui.bgImage.color = new Color(0.09f, 0.12f, 0.18f, 0.92f);
-            ui.borderImage.color = new Color(0.98f, 0.80f, 0.28f, 0.35f);
+            ui.bgImage.color = new Color(0.92f, 0.86f, 0.76f, 0.94f);
+            ui.borderImage.color = new Color(0.98f, 0.80f, 0.28f, 0.55f);
         }
         else if (slotAktifHotbar)
         {
-            ui.bgImage.color = new Color(0.11f, 0.15f, 0.22f, 0.94f);
-            ui.borderImage.color = new Color(0.98f, 0.78f, 0.22f, 0.45f);
+            ui.bgImage.color = new Color(0.96f, 0.90f, 0.78f, 0.96f);
+            ui.borderImage.color = new Color(0.98f, 0.78f, 0.26f, 0.70f);
         }
         else
         {
-            ui.bgImage.color = new Color(0.08f, 0.10f, 0.16f, 0.88f);
-            ui.borderImage.color = new Color(1f, 1f, 1f, 0.14f);
+            ui.bgImage.color = WoodUiTheme.WarnaTintSlotNormal;
+            ui.borderImage.color = new Color(0.78f, 0.58f, 0.32f, 0.48f);
         }
 
         if (kosong)
@@ -1421,6 +1411,9 @@ public class PlayerInventorySystem : MonoBehaviour
                 return "SUPLAI MEDIS";
             case JenisItemTangan.Peta:
                 return "NAVIGASI";
+            case JenisItemTangan.Tranquilizer:
+            case JenisItemTangan.Tali:
+                return "PENANGANAN SATWA";
             default:
                 return "PERALATAN LAPANGAN";
         }
@@ -1444,6 +1437,10 @@ public class PlayerInventorySystem : MonoBehaviour
                 return "Kotak P3K darurat (2x pakai). Memulihkan +45% Health akibat luka bakar api maupun sesak napas.";
             case JenisItemTangan.TabungOksigen:
                 return "Tabung oksigen portabel (2x pakai). Memulihkan +65% Oksigen, +35% Sprint, serta meredakan batuk & pandangan buram selama 8 detik.";
+            case JenisItemTangan.Tranquilizer:
+                return "Senapan bius (8 peluru). Tembak hewan buas berikon merah agar tertidur ±25 detik (ikon berubah kuning).";
+            case JenisItemTangan.Tali:
+                return "Tali pengikat satwa. Gunakan pada hewan buas yang sudah terbius (ikon kuning) untuk menangkapnya. Berbeda dengan Jaring.";
             default:
                 return "Perlengkapan lapangan yang dapat disimpan di Tas atau dipasang pada Hotbar untuk digunakan.";
         }
@@ -1501,21 +1498,20 @@ public class PlayerInventorySystem : MonoBehaviour
         rt.sizeDelta = ukuran;
 
         Image bg = go.AddComponent<Image>();
-        bg.sprite = _spriteKotakBulat;
-        bg.type = Image.Type.Sliced;
-        bg.color = warnaDasar;
+        WoodUiTheme.TerapkanTombolKayu(bg, warnaDasar);
 
         Button btn = go.AddComponent<Button>();
         ColorBlock cb = btn.colors;
         cb.normalColor = Color.white;
-        cb.highlightedColor = new Color(1.16f, 1.16f, 1.16f, 1f);
-        cb.pressedColor = new Color(0.84f, 0.84f, 0.84f, 1f);
-        cb.disabledColor = new Color(0.45f, 0.45f, 0.48f, 0.55f);
+        cb.highlightedColor = new Color(1.12f, 1.10f, 1.06f, 1f);
+        cb.pressedColor = new Color(0.84f, 0.80f, 0.74f, 1f);
+        cb.disabledColor = new Color(0.55f, 0.50f, 0.45f, 0.58f);
         btn.colors = cb;
         btn.onClick.AddListener(() => onClick?.Invoke());
 
-        labelOut = BuatTeks(go.transform, "Label", label, 13, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
+        labelOut = BuatTeks(go.transform, "Label", label, 13, FontStyle.Bold, TextAnchor.MiddleCenter, WoodUiTheme.WarnaTeksKrem);
         SetStretchPenuh(labelOut.GetComponent<RectTransform>());
+        WoodUiTheme.TambahBayanganTeks(labelOut.gameObject);
         return btn;
     }
 

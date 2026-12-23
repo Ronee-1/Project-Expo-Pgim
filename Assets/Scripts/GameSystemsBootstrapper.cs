@@ -76,11 +76,12 @@ public static class GameSystemsBootstrapper
             }
         }
 
-        // 0. Pastikan struktur karakter (tabung Body, GroundCheck, & rotasi tegak) selalu rapi
+        // 0. Pastikan struktur karakter (tabung Body, GroundCheck, Model 3D Ranger, & rotasi tegak) selalu rapi
         if (movement != null)
         {
             movement.RombakDanRapikanStrukturKarakter();
         }
+        PlayerCharacterVisual3D.PastikanTersedia(playerObj);
         MouseMovement mouseLook = playerObj.GetComponentInChildren<MouseMovement>();
         if (mouseLook != null)
         {
@@ -127,6 +128,7 @@ public static class GameSystemsBootstrapper
 
         // 3. Pastikan bangunan, menara air, & pepohonan memiliki collider fisik sebelum spawn api maupun collectibles
         WorldCollectibleSpawner.PastikanColliderFisikObjekMap();
+        EndlessWorldBoundarySystem.PastikanTersedia().BangunSistemBatasDanCakrawala();
         Physics.SyncTransforms();
 
         // 4. Pastikan Spawner Pohon Terbakar mengacak ulang pohon baru terlebih dahulu agar posisi Collectible bebas dari titik api
@@ -146,17 +148,39 @@ public static class GameSystemsBootstrapper
 
         if (spawner != null)
         {
-            spawner.SpawnPohonTerbakarRandom();
+            // Pada Hari 1, api tidak langsung muncul saat awal permainan;
+            // api baru muncul ketika pemain masuk ke hutan setelah cutscene intro Kepala Desa.
+            spawner.tundaSpawnAwalUntukStory = true;
+            spawner.SembunyikanSemuaApiSementara();
         }
 
         // 4. Sebar seluruh peralatan Hotbar (APAR, Cangkul, Jaring, Peta, Ember Air) sebagai Collectibles di tiap Interest Point map
         WorldCollectibleSpawner.SpawnSemuaCollectibleDiMap();
 
-        // Pastikan siklus waktu aktif & selalu dimulai dari waktu Subuh pada awal sesi permainan
+        // Pastikan siklus waktu aktif & sistem hari (06:00 - 19:00), Ekonomi Koin, Toko Desa, & Story Cutscene siap
         DayNightCycleSystem siklusWaktu = DayNightCycleSystem.PastikanTersedia();
         if (siklusWaktu != null)
         {
-            siklusWaktu.ResetSiklusKeSubuh();
+            siklusWaktu.SetWaktuDanHari(6.0f, 1);
+        }
+
+        DayCycleEconomyManager economyMgr = DayCycleEconomyManager.PastikanTersedia();
+        if (economyMgr != null)
+        {
+            economyMgr.ResetSesiBaru();
+            economyMgr.TeleportPemainKeDesa();
+        }
+
+        VillageShopSystem shopSys = VillageShopSystem.PastikanTersedia();
+        if (shopSys != null)
+        {
+            shopSys.BangunUlangNpcDanTokoDiDesa();
+        }
+
+        StoryCutsceneAndTutorialManager storyMgr = StoryCutsceneAndTutorialManager.PastikanTersedia();
+        if (storyMgr != null)
+        {
+            storyMgr.ResetStorySesiBaru();
         }
 
         // Pastikan sistem Peta Wilayah siap & merender bentuk map terkini

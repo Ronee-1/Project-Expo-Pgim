@@ -203,6 +203,23 @@ public class ProceduralFPPViewmodel : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Menyembunyikan seluruh viewmodel FPP (lengan di kamera &amp; kaki FPP) saat cutscene atau kamera eksternal
+    /// sedang menampilkan model 3D tubuh utuh Pemain agar tidak ada lengan melayang atau kaki ganda.
+    /// </summary>
+    public void SetViewmodelAktifUntukCutscene(bool sembunyikanUntukCutscene)
+    {
+        bool aktif = !sembunyikanUntukCutscene;
+        if (_armsRig != null && _armsRig.gameObject.activeSelf != aktif)
+        {
+            _armsRig.gameObject.SetActive(aktif);
+        }
+        if (_legsRig != null && _legsRig.gameObject.activeSelf != aktif)
+        {
+            _legsRig.gameObject.SetActive(aktif);
+        }
+    }
+
     private void Awake()
     {
         ResolveReferences();

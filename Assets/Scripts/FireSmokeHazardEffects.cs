@@ -194,8 +194,10 @@ public class FireSmokeHazardEffects : MonoBehaviour
 
         if (_kameraUtama != null && _fovDasarTersimpan)
         {
-            float targetFov = _fovDasar - (batuk * 1.6f) + (Mathf.Sin(Time.time * 2.4f) * 0.6f * buram);
-            _kameraUtama.fieldOfView = Mathf.Lerp(_kameraUtama.fieldOfView, targetFov, 1f - Mathf.Exp(-10f * dt));
+            float progresAds = PlayerHotbar.Instance != null ? PlayerHotbar.Instance.ProgresBidikTranquilizer : 0f;
+            float fovBase = Mathf.Max(28f, _fovDasar - (progresAds * 22f));
+            float targetFov = fovBase - (batuk * 1.6f) + (Mathf.Sin(Time.time * 2.4f) * 0.6f * buram);
+            _kameraUtama.fieldOfView = Mathf.Lerp(_kameraUtama.fieldOfView, targetFov, 1f - Mathf.Exp(-14f * dt));
         }
     }
 

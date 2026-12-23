@@ -11,7 +11,9 @@ public enum JenisItemTangan
     Kapak = 6,
     AlatUmum = 7,
     EmberAir = 8,
-    Peta = 9
+    Peta = 9,
+    Tranquilizer = 10,
+    Tali = 11
 }
 
 /// <summary>
@@ -78,6 +80,10 @@ public class PickupableItem : MonoBehaviour
                 return JenisAlat.Jaring;
             case JenisItemTangan.Peta:
                 return JenisAlat.Peta;
+            case JenisItemTangan.Tranquilizer:
+                return JenisAlat.Tranquilizer;
+            case JenisItemTangan.Tali:
+                return JenisAlat.Tali;
             case JenisItemTangan.AlatUmum:
                 if (!string.IsNullOrEmpty(namaOpsional) &&
                     (namaOpsional.IndexOf("Ember", System.StringComparison.OrdinalIgnoreCase) >= 0 ||

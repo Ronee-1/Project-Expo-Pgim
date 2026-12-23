@@ -29,6 +29,10 @@ public static class ProceduralHandToolsBuilder
                 return BuatModelMedkit(parent);
             case JenisItemTangan.TabungOksigen:
                 return BuatModelTabungOksigen(parent);
+            case JenisItemTangan.Tranquilizer:
+                return BuatModelTranquilizer(parent);
+            case JenisItemTangan.Tali:
+                return BuatModelTali(parent);
             default:
                 return null;
         }
@@ -297,7 +301,7 @@ public static class ProceduralHandToolsBuilder
         b.TambahSabuk(rAtasLuar, rBibirLuar, SUB_EMBER);
         b.TambahSabuk(rBibirLuar, rBibirDalam, SUB_EMBER);
         // Dinding & dasar bagian dalam penuh agar saat air kosong (0%) bagian dalam ember tetap utuh terlihat kosong
-        b.TambahSabuk(rDasarDalam, rBibirDalam, SUB_EMBER);
+        b.TambahSabuk(rBibirDalam, rDasarDalam, SUB_EMBER);
         b.TambahTutup(rDasarDalam, Vector3.up, SUB_EMBER);
 
         // Gagang kawat besi melengkung di atas bibir ember
@@ -628,6 +632,98 @@ public static class ProceduralHandToolsBuilder
         return root;
     }
 
+    // =========================================================================
+    // 7. MODEL 3D TRANQUILIZER & TALI (PENANGANAN HEWAN BUAS)
+    // =========================================================================
+
+    private static GameObject BuatModelTranquilizer(Transform parent)
+    {
+        GameObject root = new GameObject("Tool3D_Tranquilizer");
+        if (parent != null) root.transform.SetParent(parent, false);
+        root.transform.localPosition = new Vector3(0.05f, -0.10f, 0.16f);
+        root.transform.localRotation = Quaternion.Euler(2f, -4f, 0f);
+        root.transform.localScale = Vector3.one;
+
+        FlatMeshBuilder b = new FlatMeshBuilder(3);
+        const int SUB_BADAN = 0;
+        const int SUB_LARAS = 1;
+        const int SUB_AKSEN = 2;
+
+        // Laras senapan bius
+        b.TambahPipaSegmen(new Vector3(0f, 0.02f, -0.02f), new Vector3(0f, 0.02f, 0.30f), 0.014f, 0.014f, 8, SUB_LARAS);
+        // Badan utama, pegangan, & popor
+        b.TambahBalokTerarah(new Vector3(0f, 0f, -0.10f), new Vector3(0f, 0f, 0.06f), 0.045f, 0.05f, SUB_BADAN);
+        b.TambahBalokTerarah(new Vector3(0f, -0.01f, -0.06f), new Vector3(0f, -0.11f, -0.09f), 0.035f, 0.03f, SUB_BADAN);
+        b.TambahBalokTerarah(new Vector3(0f, 0f, -0.10f), new Vector3(0f, -0.03f, -0.24f), 0.04f, 0.05f, SUB_BADAN);
+        // Tabung CO2 & ujung jarum bius
+        b.TambahPipaSegmen(new Vector3(0f, -0.02f, 0.02f), new Vector3(0f, -0.02f, 0.18f), 0.012f, 0.012f, 8, SUB_AKSEN);
+        b.TambahPipaSegmen(new Vector3(0f, 0.02f, 0.30f), new Vector3(0f, 0.02f, 0.335f), 0.006f, 0.001f, 6, SUB_AKSEN);
+        // Rel bidik & iron sights (belakang + depan) untuk Aim Down Sight (ADS)
+        b.TambahBalokTerarah(new Vector3(0f, 0.032f, -0.04f), new Vector3(0f, 0.032f, 0.06f), 0.024f, 0.012f, SUB_LARAS);
+        b.TambahBalokTerarah(new Vector3(-0.011f, 0.034f, -0.02f), new Vector3(-0.011f, 0.052f, -0.02f), 0.005f, 0.010f, SUB_LARAS);
+        b.TambahBalokTerarah(new Vector3(0.011f, 0.034f, -0.02f), new Vector3(0.011f, 0.052f, -0.02f), 0.005f, 0.010f, SUB_LARAS);
+        b.TambahBalokTerarah(new Vector3(0f, 0.030f, 0.275f), new Vector3(0f, 0.050f, 0.275f), 0.005f, 0.008f, SUB_AKSEN);
+
+        PasangKomponenMesh(
+            root,
+            b.Bangun("Mesh_Tool_Tranquilizer"),
+            new Material[]
+            {
+                BuatMat("Mat_TranquilizerBadan", new Color(0.22f, 0.27f, 0.22f, 1f), 0.25f),
+                BuatMat("Mat_TranquilizerLaras", new Color(0.12f, 0.12f, 0.14f, 1f), 0.45f),
+                BuatMat("Mat_TranquilizerAksen", new Color(0.96f, 0.76f, 0.18f, 1f), 0.40f)
+            }
+        );
+        return root;
+    }
+
+    private static GameObject BuatModelTali(Transform parent)
+    {
+        GameObject root = new GameObject("Tool3D_Tali");
+        if (parent != null) root.transform.SetParent(parent, false);
+        root.transform.localPosition = new Vector3(0.03f, -0.12f, 0.18f);
+        root.transform.localRotation = Quaternion.Euler(70f, 0f, 0f);
+        root.transform.localScale = Vector3.one;
+
+        FlatMeshBuilder b = new FlatMeshBuilder(1);
+        const int jumlahPutaran = 4;
+        const int segPerPutaran = 14;
+        const int totalSeg = jumlahPutaran * segPerPutaran;
+        const float radius = 0.085f;
+        const float langkahY = 0.0045f;
+        float yAwal = -totalSeg * 0.5f * langkahY;
+
+        Vector3 titikSebelumnya = Vector3.zero;
+        for (int i = 0; i <= totalSeg; i++)
+        {
+            float sudut = (i / (float)segPerPutaran) * Mathf.PI * 2f;
+            Vector3 titik = new Vector3(
+                Mathf.Cos(sudut) * radius,
+                yAwal + i * langkahY,
+                Mathf.Sin(sudut) * radius
+            );
+            if (i > 0)
+            {
+                b.TambahPipaSegmen(titikSebelumnya, titik, 0.012f, 0.012f, 6, 0);
+            }
+            titikSebelumnya = titik;
+        }
+
+        // Ujung tali lepas keluar dari gulungan
+        Vector3 ujungLepas = titikSebelumnya + new Vector3(0.06f, -0.05f, 0f);
+        b.TambahPipaSegmen(titikSebelumnya, ujungLepas, 0.012f, 0.012f, 6, 0);
+
+        PasangKomponenMesh(
+            root,
+            b.Bangun("Mesh_Tool_Tali"),
+            new Material[]
+            {
+                BuatMat("Mat_Tali", new Color(0.78f, 0.64f, 0.40f, 1f), 0.10f)
+            }
+        );
+        return root;
+    }
+
     private static Material BuatMatUnlitWarna(string nama, Color warna)
     {
         Shader sh = Shader.Find("Universal Render Pipeline/Unlit");
@@ -759,7 +855,7 @@ public static class ProceduralHandToolsBuilder
                 rB[i] = akhir + u * rAkhir;
             }
 
-            TambahSabuk(rA, rB, sub);
+            TambahSabuk(rB, rA, sub);
             TambahTutup(rA, -dir, sub);
             TambahTutup(rB, dir, sub);
         }
@@ -778,7 +874,7 @@ public static class ProceduralHandToolsBuilder
             Vector3[] a = { awal - hx - hy, awal + hx - hy, awal + hx + hy, awal - hx + hy };
             Vector3[] b = { akhir - hx - hy, akhir + hx - hy, akhir + hx + hy, akhir - hx + hy };
 
-            TambahSabuk(a, b, sub);
+            TambahSabuk(b, a, sub);
             TambahTutup(a, -dir, sub);
             TambahTutup(b, dir, sub);
         }
@@ -804,7 +900,7 @@ public static class ProceduralHandToolsBuilder
             Vector3[] rA = { awal - x0 - y0, awal + x0 - y0, awal + x0 + y0, awal - x0 + y0 };
             Vector3[] rB = { akhir - x1 - y1, akhir + x1 - y1, akhir + x1 + y1, akhir - x1 + y1 };
 
-            TambahSabuk(rA, rB, sub);
+            TambahSabuk(rB, rA, sub);
             TambahTutup(rA, -dir, sub);
             TambahTutup(rB, dir, sub);
         }

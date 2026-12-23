@@ -123,32 +123,96 @@ public static class ForestWildlifeSpawner
             PasangPenandaStatusHewan(burung, ai, 0.85f);
         }
 
-        // 5. Spawn 3 Serigala Liar (HEWAN BUAS - Tidak Bisa Diselamatkan - Penanda Merah)
+        // 5. Spawn 3 Serigala Liar (HEWAN BUAS - Jauh dari Desa - Penanda Merah - Bisa memanggil kawanan!)
         for (int i = 0; i < 3; i++)
         {
-            Vector2 target = i == 0
-                ? pusatPosko + AcakArah(rng, 28f, 46f)
-                : AcakDalamBatas(rng, minX, maxX, minZ, maxZ);
+            Vector2 target = AcakDalamBatasJauhDariDesa(rng, minX, maxX, minZ, maxZ, pusatDesa, 95f);
 
-            Vector3 posSpawn = CariTitikDaratanAman(rng, daftarTerrain, target, minX, maxX, minZ, maxZ, permukaanAirY, posPlayer, 22f);
+            Vector3 posSpawn = CariTitikDaratanAman(rng, daftarTerrain, target, minX, maxX, minZ, maxZ, permukaanAirY, posPlayer, 28f);
             GameObject serigala = BuatModelSerigala(i + 1, posSpawn, (float)(rng.NextDouble() * 360.0), container.transform);
             ForestAnimalAI ai = serigala.GetComponent<ForestAnimalAI>();
-            ai.Konfigurasi(JenisBinatang.Serigala, posSpawn, 24f, minX, maxX, minZ, maxZ, permukaanAirY, 2.8f, 8.6f, 0f, "Serigala Liar", true);
+            ai.Konfigurasi(JenisBinatang.Serigala, posSpawn, 28f, minX, maxX, minZ, maxZ, permukaanAirY, 3.0f, 9.2f, 0f, "Serigala Liar", true);
             PasangPenandaStatusHewan(serigala, ai, 1.45f);
         }
 
-        // 6. Spawn 2 Beruang Hutan (HEWAN BUAS - Tidak Bisa Diselamatkan - Penanda Merah)
+        // 6. Spawn 2 Beruang Hutan (HEWAN BUAS - Jauh dari Desa - Penanda Merah - Pengejar Ganas!)
         for (int i = 0; i < 2; i++)
         {
-            Vector2 target = i == 0
-                ? pusatDesa + AcakArah(rng, 28f, 50f)
-                : AcakDalamBatas(rng, minX, maxX, minZ, maxZ);
+            Vector2 target = AcakDalamBatasJauhDariDesa(rng, minX, maxX, minZ, maxZ, pusatDesa, 105f);
 
-            Vector3 posSpawn = CariTitikDaratanAman(rng, daftarTerrain, target, minX, maxX, minZ, maxZ, permukaanAirY, posPlayer, 28f);
+            Vector3 posSpawn = CariTitikDaratanAman(rng, daftarTerrain, target, minX, maxX, minZ, maxZ, permukaanAirY, posPlayer, 32f);
             GameObject beruang = BuatModelBeruang(i + 1, posSpawn, (float)(rng.NextDouble() * 360.0), container.transform);
             ForestAnimalAI ai = beruang.GetComponent<ForestAnimalAI>();
-            ai.Konfigurasi(JenisBinatang.Beruang, posSpawn, 22f, minX, maxX, minZ, maxZ, permukaanAirY, 2.1f, 6.8f, 0f, "Beruang Hutan", true);
+            ai.Konfigurasi(JenisBinatang.Beruang, posSpawn, 26f, minX, maxX, minZ, maxZ, permukaanAirY, 2.3f, 8.2f, 0f, "Beruang Hutan", true);
             PasangPenandaStatusHewan(beruang, ai, 2.15f);
+        }
+    }
+
+    /// <summary>
+    /// Memunculkan kawanan serigala tambahan keluar dari hutan sekitar ketika serigala pengintai melolong!
+    /// </summary>
+    public static void SpawnKawananSerigalaTambahan(
+        Vector3 pusatSerigala,
+        Vector3 posisiPemain,
+        int jumlahTambahan,
+        float minX,
+        float maxX,
+        float minZ,
+        float maxZ,
+        float permukaanAirY)
+    {
+        if (jumlahTambahan <= 0) return;
+
+        Terrain[] daftarTerrain = Terrain.activeTerrains;
+        if (daftarTerrain == null || daftarTerrain.Length == 0)
+        {
+            daftarTerrain = UnityEngine.Object.FindObjectsByType<Terrain>();
+        }
+        if (daftarTerrain == null || daftarTerrain.Length == 0) return;
+
+        GameObject container = GameObject.Find(NamaContainerBinatang);
+        Transform parent = container != null ? container.transform : null;
+
+        Vector2 pusatDesa = DayCycleEconomyManager.Instance != null
+            ? new Vector2(DayCycleEconomyManager.Instance.PusatDesa.x, DayCycleEconomyManager.Instance.PusatDesa.z)
+            : new Vector2(-198f, 182f);
+
+        System.Random rng = new System.Random(
+            Guid.NewGuid().GetHashCode() ^ Environment.TickCount ^ (int)(DateTime.UtcNow.Ticks & 0x7FFFFFFF)
+        );
+
+        Vector3 arahDasar = pusatSerigala - posisiPemain;
+        arahDasar.y = 0f;
+        float sudutDasar = arahDasar.sqrMagnitude > 0.01f
+            ? Mathf.Atan2(arahDasar.z, arahDasar.x)
+            : 0f;
+
+        for (int i = 0; i < jumlahTambahan; i++)
+        {
+            // Sebar serigala tambahan di sisi kiri, kanan, dan belakang arah pengintai agar langsung mengepung!
+            float offsetSudut = ((i % 2 == 0) ? 1f : -1f) * (0.65f + (i * 0.45f));
+            float sudut = sudutDasar + offsetSudut;
+            float jarak = 13f + (float)rng.NextDouble() * 7f;
+            Vector2 kandidat = new Vector2(
+                Mathf.Clamp(posisiPemain.x + Mathf.Cos(sudut) * jarak, minX, maxX),
+                Mathf.Clamp(posisiPemain.z + Mathf.Sin(sudut) * jarak, minZ, maxZ)
+            );
+
+            // Pastikan tidak spawn di dalam Desa
+            if ((kandidat - pusatDesa).sqrMagnitude < 55f * 55f)
+            {
+                Vector2 jauh = (kandidat - pusatDesa).normalized;
+                kandidat = pusatDesa + jauh * 60f;
+            }
+
+            Vector3 posSpawn = CariTitikDaratanAman(rng, daftarTerrain, kandidat, minX, maxX, minZ, maxZ, permukaanAirY, posisiPemain, 9.5f);
+            float yawMenghadapPemain = Mathf.Atan2(posisiPemain.x - posSpawn.x, posisiPemain.z - posSpawn.z) * Mathf.Rad2Deg;
+
+            GameObject serigalaBaru = BuatModelSerigala(100 + i + UnityEngine.Random.Range(1, 900), posSpawn, yawMenghadapPemain, parent);
+            ForestAnimalAI ai = serigalaBaru.GetComponent<ForestAnimalAI>();
+            ai.Konfigurasi(JenisBinatang.Serigala, posSpawn, 34f, minX, maxX, minZ, maxZ, permukaanAirY, 3.0f, 9.4f, 0f, "Serigala Kawanan", true);
+            ai.TandaiSebagaiAnggotaKawanan(offsetSudut * Mathf.Rad2Deg);
+            PasangPenandaStatusHewan(serigalaBaru, ai, 1.45f);
         }
     }
 
@@ -172,6 +236,8 @@ public static class ForestWildlifeSpawner
         root.transform.SetParent(parent, false);
         root.transform.position = posisi;
         root.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+        // Proporsional terhadap skala dunia & karakter pemain (tinggi Player 3.7m)
+        root.transform.localScale = Vector3.one * 1.85f;
 
         BoxCollider col = root.AddComponent<BoxCollider>();
         col.center = new Vector3(0f, 0.85f, 0.05f);
@@ -232,6 +298,8 @@ public static class ForestWildlifeSpawner
         root.transform.SetParent(parent, false);
         root.transform.position = posisi;
         root.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+        // Proporsional terhadap skala dunia (tinggi Player 3.7m) agar kelinci tetap mungil namun jelas terlihat
+        root.transform.localScale = Vector3.one * 1.55f;
 
         BoxCollider col = root.AddComponent<BoxCollider>();
         col.center = new Vector3(0f, 0.26f, 0f);
@@ -275,6 +343,8 @@ public static class ForestWildlifeSpawner
         root.transform.SetParent(parent, false);
         root.transform.position = posisi;
         root.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+        // Proporsional terhadap skala dunia (tinggi Player 3.7m)
+        root.transform.localScale = Vector3.one * 1.75f;
 
         BoxCollider col = root.AddComponent<BoxCollider>();
         col.center = new Vector3(0f, 0.42f, 0f);
@@ -320,6 +390,8 @@ public static class ForestWildlifeSpawner
         root.transform.SetParent(parent, false);
         root.transform.position = posisi;
         root.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+        // Proporsional terhadap skala dunia agar jelas terlihat terbang di atas kanopi hutan
+        root.transform.localScale = Vector3.one * 1.70f;
 
         ForestAnimalAI ai = root.AddComponent<ForestAnimalAI>();
         Transform badan = BuatPivot("BadanPivot", root.transform, Vector3.zero);
@@ -355,6 +427,7 @@ public static class ForestWildlifeSpawner
         root.transform.SetParent(parent, false);
         root.transform.position = posisi;
         root.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+        root.transform.localScale = Vector3.one * 1.95f;
 
         BoxCollider col = root.AddComponent<BoxCollider>();
         col.center = new Vector3(0f, 0.56f, 0f);
@@ -400,6 +473,7 @@ public static class ForestWildlifeSpawner
         root.transform.SetParent(parent, false);
         root.transform.position = posisi;
         root.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+        root.transform.localScale = Vector3.one * 2.05f;
 
         BoxCollider col = root.AddComponent<BoxCollider>();
         col.center = new Vector3(0f, 0.85f, 0f);
@@ -446,7 +520,6 @@ public static class ForestWildlifeSpawner
     private static void PasangPenandaStatusHewan(GameObject root, ForestAnimalAI ai, float tinggiPenanda)
     {
         if (root == null || ai == null) return;
-        PastikanAsetPenandaSiap();
 
         GameObject pivotObj = new GameObject("PenandaStatusPivot");
         pivotObj.transform.SetParent(root.transform, false);
@@ -458,13 +531,13 @@ public static class ForestWildlifeSpawner
             ? new Color(0.96f, 0.24f, 0.36f, 1f)
             : new Color(0.14f, 0.90f, 0.46f, 1f);
 
-        // Permata 3D bercahaya di atas kartu agar status mudah terlihat dari jauh
+        // Permata 3D bercahaya di atas kepala hewan (hijau = bisa diselamatkan, merah = buas, kuning = terbius)
         GameObject permata = GameObject.CreatePrimitive(PrimitiveType.Cube);
         permata.name = "PermataPenanda";
         permata.transform.SetParent(pivotObj.transform, false);
-        permata.transform.localPosition = new Vector3(0f, 0.34f, 0f);
+        permata.transform.localPosition = new Vector3(0f, 0.15f, 0f);
         permata.transform.localRotation = Quaternion.Euler(45f, 0f, 45f);
-        permata.transform.localScale = Vector3.one * 0.17f;
+        permata.transform.localScale = Vector3.one * 0.26f;
 
         Collider pCol = permata.GetComponent<Collider>();
         if (pCol != null)
@@ -480,96 +553,6 @@ public static class ForestWildlifeSpawner
             pMr.receiveShadows = false;
         }
         ai.permataPenanda = permata.transform;
-
-        // Kartu World-Space UI tepat di atas kepala hewan
-        GameObject canvasObj = new GameObject("CanvasPenandaStatus", typeof(RectTransform), typeof(Canvas), typeof(CanvasGroup));
-        canvasObj.transform.SetParent(pivotObj.transform, false);
-        canvasObj.transform.localPosition = Vector3.zero;
-        canvasObj.transform.localScale = Vector3.one * 0.0068f;
-
-        Canvas cv = canvasObj.GetComponent<Canvas>();
-        cv.renderMode = RenderMode.WorldSpace;
-        cv.sortingOrder = 10;
-
-        RectTransform rtCv = canvasObj.GetComponent<RectTransform>();
-        rtCv.sizeDelta = new Vector2(260f, 68f);
-
-        CanvasGroup cg = canvasObj.GetComponent<CanvasGroup>();
-        cg.interactable = false;
-        cg.blocksRaycasts = false;
-        ai.penandaCanvasGroup = cg;
-
-        Image bg = canvasObj.AddComponent<Image>();
-        bg.sprite = _spriteKotakPenanda;
-        bg.type = Image.Type.Sliced;
-        bg.color = buas
-            ? new Color(0.18f, 0.04f, 0.06f, 0.88f)
-            : new Color(0.04f, 0.13f, 0.08f, 0.88f);
-        bg.raycastTarget = false;
-
-        GameObject borderObj = new GameObject("Border", typeof(RectTransform));
-        borderObj.transform.SetParent(canvasObj.transform, false);
-        RectTransform rtB = borderObj.GetComponent<RectTransform>();
-        rtB.anchorMin = Vector2.zero;
-        rtB.anchorMax = Vector2.one;
-        rtB.offsetMin = Vector2.zero;
-        rtB.offsetMax = Vector2.zero;
-        Image borderImg = borderObj.AddComponent<Image>();
-        borderImg.sprite = _spriteBorderPenanda;
-        borderImg.type = Image.Type.Sliced;
-        borderImg.color = warnaAksen;
-        borderImg.raycastTarget = false;
-
-        // Lencana ikon kiri
-        GameObject badgeObj = new GameObject("BadgeIkon", typeof(RectTransform));
-        badgeObj.transform.SetParent(canvasObj.transform, false);
-        RectTransform rtBadge = badgeObj.GetComponent<RectTransform>();
-        rtBadge.anchorMin = new Vector2(0f, 0.5f);
-        rtBadge.anchorMax = new Vector2(0f, 0.5f);
-        rtBadge.pivot = new Vector2(0f, 0.5f);
-        rtBadge.anchoredPosition = new Vector2(10f, 0f);
-        rtBadge.sizeDelta = new Vector2(44f, 44f);
-        Image badgeBg = badgeObj.AddComponent<Image>();
-        badgeBg.sprite = _spriteKotakPenanda;
-        badgeBg.type = Image.Type.Sliced;
-        badgeBg.color = new Color(warnaAksen.r * 0.25f, warnaAksen.g * 0.25f, warnaAksen.b * 0.25f, 0.95f);
-        badgeBg.raycastTarget = false;
-
-        GameObject ikonObj = new GameObject("Ikon", typeof(RectTransform));
-        ikonObj.transform.SetParent(badgeObj.transform, false);
-        RectTransform rtIkon = ikonObj.GetComponent<RectTransform>();
-        rtIkon.anchorMin = new Vector2(0.5f, 0.5f);
-        rtIkon.anchorMax = new Vector2(0.5f, 0.5f);
-        rtIkon.sizeDelta = new Vector2(30f, 30f);
-        Image ikonImg = ikonObj.AddComponent<Image>();
-        ikonImg.sprite = buas ? _spriteIkonBuas : _spriteIkonSelamatkan;
-        ikonImg.color = warnaAksen;
-        ikonImg.preserveAspect = true;
-        ikonImg.raycastTarget = false;
-
-        // Teks Status Utama
-        BuatTeksPenanda(
-            canvasObj.transform,
-            "JudulStatus",
-            buas ? "HEWAN BUAS" : "BISA DISELAMATKAN",
-            15,
-            FontStyle.Bold,
-            warnaAksen,
-            new Vector2(62f, 28f),
-            new Vector2(-10f, -6f)
-        );
-
-        // Subjudul jenis hewan
-        BuatTeksPenanda(
-            canvasObj.transform,
-            "SubjudulHewan",
-            buas ? $"Tidak Bisa Diselamatkan • {ai.namaTampil}" : ai.namaTampil,
-            11,
-            FontStyle.Bold,
-            new Color(0.92f, 0.95f, 0.98f, 0.92f),
-            new Vector2(62f, 6f),
-            new Vector2(-10f, -34f)
-        );
     }
 
     private static void BuatTeksPenanda(Transform parent, string nama, string isi, int ukuran, FontStyle gaya, Color warna, Vector2 offsetMin, Vector2 offsetMax)
@@ -910,6 +893,27 @@ public static class ForestWildlifeSpawner
             }
         }
         return false;
+    }
+
+    private static Vector2 AcakDalamBatasJauhDariDesa(
+        System.Random rng,
+        float minX,
+        float maxX,
+        float minZ,
+        float maxZ,
+        Vector2 pusatDesa,
+        float radiusAmanDesa)
+    {
+        float rSq = radiusAmanDesa * radiusAmanDesa;
+        for (int coba = 0; coba < 40; coba++)
+        {
+            Vector2 kandidat = AcakDalamBatas(rng, minX, maxX, minZ, maxZ);
+            if ((kandidat - pusatDesa).sqrMagnitude >= rSq)
+            {
+                return kandidat;
+            }
+        }
+        return new Vector2(0f, 0f);
     }
 
     private static bool CobaSampleTinggi(Terrain[] terrains, float wx, float wz, out float wy)

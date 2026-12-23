@@ -33,16 +33,16 @@ public class DayNightCycleSystem : MonoBehaviour
         Instance = null;
     }
 
-    private const int VersiTuningDurasiTerbaru = 1;
+    private const int VersiTuningDurasiTerbaru = 2;
 
     [Header("Konfigurasi Waktu & Durasi Siklus")]
     [Tooltip("Jam mulai di awal sesi permainan (4.75 = pukul 04:45 Subuh).")]
     [Range(0f, 23.99f)]
     [SerializeField] private float jamMulai = 4.75f;
 
-    [Tooltip("Durasi nyata (detik) untuk 1 putaran penuh 24 jam Pagi -> Malam -> Pagi (960 detik = 16 menit).")]
+    [Tooltip("Durasi nyata (detik) untuk 1 putaran penuh 24 jam Pagi -> Malam -> Pagi (1800 detik = 30 menit).")]
     [Min(30f)]
-    [SerializeField] private float durasiSatuHariDetik = 960f;
+    [SerializeField] private float durasiSatuHariDetik = 1800f;
     [SerializeField, HideInInspector] private int _versiTuningDurasi = 0;
 
     [Tooltip("Jika aktif, waktu berhenti berjalan setelah mencapai larut malam (23:30). Jika nonaktif, siklus terus berputar 24 jam.")]
@@ -243,6 +243,7 @@ public class DayNightCycleSystem : MonoBehaviour
     public float RasioHari01 => Mathf.Clamp01(_jamSaatIni / 24f);
     public FaseWaktuHari FaseSaatIni => TentukanFaseWaktu(_jamSaatIni);
     public bool AdalahMalamAtauSubuhGelap => _jamSaatIni >= 18.25f || _jamSaatIni < 5.35f;
+    public bool IsLewatJamBatasMalam => _jamSaatIni >= 19.0f;
 
     public string TeksJam24 => $"{JamBulat:00}:{MenitBulat:00}";
 
@@ -307,9 +308,9 @@ public class DayNightCycleSystem : MonoBehaviour
         if (_versiTuningDurasi >= VersiTuningDurasiTerbaru)
             return;
 
-        if (durasiSatuHariDetik <= 360f)
+        if (durasiSatuHariDetik <= 960f)
         {
-            durasiSatuHariDetik = 960f;
+            durasiSatuHariDetik = 1800f;
         }
         berhentiDiLarutMalam = false;
         _versiTuningDurasi = VersiTuningDurasiTerbaru;
@@ -355,6 +356,19 @@ public class DayNightCycleSystem : MonoBehaviour
         TerapkanMigrasiDurasiJikaPerlu();
         _jamSaatIni = Mathf.Repeat(jamMulai, 24f);
         _hariKe = 1;
+        SiapkanReferensiCahayaDanSkybox();
+        SiapkanKubahBintangMalam();
+        TerapkanVisualWaktu(_jamSaatIni);
+    }
+
+    /// <summary>
+    /// Mengatur jam dan nomor hari secara langsung (dipakai oleh DayCycleEconomyManager untuk sistem hari 06:00 - 19:00).
+    /// </summary>
+    public void SetWaktuDanHari(float jamBaru, int hariBaru)
+    {
+        TerapkanMigrasiDurasiJikaPerlu();
+        _jamSaatIni = Mathf.Repeat(jamBaru, 24f);
+        _hariKe = Mathf.Max(1, hariBaru);
         SiapkanReferensiCahayaDanSkybox();
         SiapkanKubahBintangMalam();
         TerapkanVisualWaktu(_jamSaatIni);

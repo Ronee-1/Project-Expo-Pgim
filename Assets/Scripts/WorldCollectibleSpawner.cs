@@ -12,6 +12,8 @@ using UnityEngine.Rendering.Universal;
 /// 3. Jaring         -> Dekat Sungai (Tepian kering Sungai dekat Jembatan Kayu)
 /// 4. Peta           -> Dekat Water Tower (Kaki Menara Air)
 /// 5. Ember Air      -> Area Gubuk / Posko (Mulai dalam keadaan kosong 0%, harus diisi di sungai dengan [E] Isi Air)
+/// 6. Tranquilizer   -> Dekat Gubuk (8 peluru bius untuk membius hewan buas)
+/// 7. Tali           -> Dekat Gubuk (untuk mengikat hewan buas yang sudah terbius; terpisah dari Jaring)
 /// Selain itu memastikan bangunan/landmark utama &amp; pepohonan scene memiliki Collider fisik solid.
 /// </summary>
 public static class WorldCollectibleSpawner
@@ -47,37 +49,12 @@ public static class WorldCollectibleSpawner
         List<Vector3> posisiTerpakai = new List<Vector3>(8);
 
         // ---------------------------------------------------------------------
-        // 1. CANGKUL -> Desa (Halaman tengah permukiman rumah kayu Desa)
+        // Catatan: Barang-barang di area Desa (Cangkul, Medkit) kini dipindahkan ke Toko Desa,
+        // sedangkan Ember Air & Cangkul diberikan langsung oleh Kepala Desa di Cutscene Pertama.
         // ---------------------------------------------------------------------
-        Vector2 targetDesa = TentukanTargetTengahDesa();
-        Vector3 posCangkulDesa = CariTitikDaratanAman(
-            daftarTerrain,
-            targetDesa,
-            permukaanAirY,
-            posPlayer,
-            12f,
-            posisiTerpakai,
-            container.transform,
-            55f
-        );
-        posisiTerpakai.Add(posCangkulDesa);
-        BuatSatuCollectibleAlat(
-            "Collectible_Cangkul_Desa",
-            "Cangkul",
-            "Desa",
-            JenisItemTangan.Cangkul,
-            new Color(0.94f, 0.68f, 0.24f, 1f),
-            false,
-            0f,
-            posCangkulDesa,
-            Vector3.one * 1.95f,
-            1.05f,
-            new Vector3(-18f, 0f, 14f),
-            container.transform
-        );
 
         // ---------------------------------------------------------------------
-        // 2. JARING -> Dekat Sungai (Tepian kering dekat Jembatan / Sungai)
+        // 1. JARING -> Dekat Sungai (Tepian kering dekat Jembatan / Sungai)
         // ---------------------------------------------------------------------
         Vector3 posJaringSungai = CariTitikTepiSungaiAman(
             daftarTerrain,
@@ -136,38 +113,61 @@ public static class WorldCollectibleSpawner
         );
 
         // ---------------------------------------------------------------------
-        // 4. EMBER AIR (Mulai Kosong 0%) -> Area Gubuk / Posko
+        // 4. TRANQUILIZER & TALI (Penanganan Hewan Buas) -> Dekat Gubuk
+        //    (Ember Air kini diberikan langsung oleh Kepala Desa di Cutscene Pertama & dijual di Toko Desa)
         // ---------------------------------------------------------------------
         Vector2 targetEmber = TentukanTargetDepanGubukAtauPosko(posPlayer);
-        Vector3 posEmber = CariTitikDaratanAman(
+        Vector3 posTranquilizer = CariTitikDaratanAman(
             daftarTerrain,
-            targetEmber,
+            targetEmber + new Vector2(-4.8f, -4.2f),
             permukaanAirY,
             posPlayer,
-            10f,
+            8f,
             posisiTerpakai,
             container.transform,
-            45f
+            40f
         );
-        posisiTerpakai.Add(posEmber);
-        PickupableItem emberPickup = BuatSatuCollectibleAlat(
-            "Collectible_Ember_Gubuk",
-            "Ember Air",
+        posisiTerpakai.Add(posTranquilizer);
+        BuatSatuCollectibleAlat(
+            "Collectible_Tranquilizer_Gubuk",
+            "Tranquilizer",
             "Gubuk",
-            JenisItemTangan.EmberAir,
-            new Color(0.28f, 0.78f, 0.98f, 1f),
+            JenisItemTangan.Tranquilizer,
+            new Color(0.98f, 0.78f, 0.22f, 1f),
             true,
-            0f,
-            posEmber,
-            Vector3.one * 2.15f,
-            1.08f,
-            new Vector3(8f, 0f, -6f),
+            100f,
+            posTranquilizer,
+            Vector3.one * 2.0f,
+            1.05f,
+            new Vector3(0f, 0f, 10f),
             container.transform
         );
-        if (emberPickup != null && emberPickup.visualModelAlat != null)
-        {
-            ProceduralHandToolsBuilder.PerbaruiVisualIsiAirEmber(emberPickup.visualModelAlat.gameObject, 0f);
-        }
+
+        Vector3 posTali = CariTitikDaratanAman(
+            daftarTerrain,
+            targetEmber + new Vector2(4.6f, 4.4f),
+            permukaanAirY,
+            posPlayer,
+            8f,
+            posisiTerpakai,
+            container.transform,
+            40f
+        );
+        posisiTerpakai.Add(posTali);
+        BuatSatuCollectibleAlat(
+            "Collectible_Tali_Gubuk",
+            "Tali",
+            "Gubuk",
+            JenisItemTangan.Tali,
+            new Color(0.86f, 0.70f, 0.44f, 1f),
+            false,
+            0f,
+            posTali,
+            Vector3.one * 2.2f,
+            1.0f,
+            new Vector3(20f, 0f, 0f),
+            container.transform
+        );
 
         // ---------------------------------------------------------------------
         // 5. APAR (JUMLAH TETAP HANYA 1) -> Lokasi RANDOM & TERSEMBUNYI di HUTAN
@@ -244,32 +244,6 @@ public static class WorldCollectibleSpawner
             Vector3.one * 2.1f,
             1.04f,
             new Vector3(12f, -15f, 0f),
-            container.transform
-        );
-
-        Vector3 posMedkitDesa = CariTitikDaratanAman(
-            daftarTerrain,
-            targetDesa + new Vector2(6.5f, 5.0f),
-            permukaanAirY,
-            posPlayer,
-            8f,
-            posisiTerpakai,
-            container.transform,
-            50f
-        );
-        posisiTerpakai.Add(posMedkitDesa);
-        BuatSatuCollectibleAlat(
-            "Collectible_Medkit_Desa",
-            "Medkit",
-            "Desa",
-            JenisItemTangan.Medkit,
-            new Color(0.95f, 0.30f, 0.32f, 1f),
-            true,
-            100f,
-            posMedkitDesa,
-            Vector3.one * 2.1f,
-            1.02f,
-            new Vector3(10f, -25f, 0f),
             container.transform
         );
 

@@ -9,5 +9,7 @@ public enum JenisAlat
     EmberAir,
     Cangkul,
     Jaring,
-    Peta
+    Peta,
+    Tranquilizer,
+    Tali
 }

@@ -78,8 +78,11 @@ public class MouseMovement : MonoBehaviour
         }
 
         Vector2 mouseInput = BacaInputMouse();
-        float mouseX = mouseInput.x * mouseSensitivity * Time.deltaTime;
-        float mouseY = mouseInput.y * mouseSensitivity * Time.deltaTime;
+        float faktorAds = PlayerHotbar.Instance != null
+            ? Mathf.Lerp(1f, 0.45f, PlayerHotbar.Instance.ProgresBidikTranquilizer)
+            : 1f;
+        float mouseX = mouseInput.x * mouseSensitivity * faktorAds * Time.deltaTime;
+        float mouseY = mouseInput.y * mouseSensitivity * faktorAds * Time.deltaTime;
 
         float minPitch = Mathf.Min(topClamp, bottomClamp);
         float maxPitch = Mathf.Max(topClamp, bottomClamp);
@@ -115,6 +118,12 @@ public class MouseMovement : MonoBehaviour
             if (cam == null) cam = Camera.main;
             if (cam != null) cameraTransform = cam.transform;
         }
+    }
+
+    public void SinkronkanRotasiDariTransform()
+    {
+        ResolveTransforms();
+        NormalisasiRotasiAwal();
     }
 
     private void NormalisasiRotasiAwal()

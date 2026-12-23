@@ -38,8 +38,12 @@ public class GameMenuController : MonoBehaviour
         _lewatiStartMenuSaatReloadBerikutnya = false;
     }
 
-    /// <summary>True hanya saat pemain sedang aktif bermain di lapangan (bukan di Start Menu / Pause / Settings).</summary>
-    public static bool IsGameplayActive => Instance == null || Instance._status == StatusLayarMenu.SedangBermain;
+    /// <summary>True hanya saat pemain sedang aktif bermain di lapangan (bukan di Start Menu / Pause / Settings / Cutscene / Toko / Laporan Hari).</summary>
+    public static bool IsGameplayActive =>
+        (Instance == null || Instance._status == StatusLayarMenu.SedangBermain) &&
+        !StoryCutsceneAndTutorialManager.IsCutsceneAktif &&
+        !DayCycleEconomyManager.IsOverlayAktif &&
+        !VillageShopSystem.IsShopOpen;
 
     /// <summary>True bila permainan sedang dijeda di Pause Menu atau Settings dari Pause.</summary>
     public static bool IsPaused =>
@@ -234,6 +238,12 @@ public class GameMenuController : MonoBehaviour
         switch (_status)
         {
             case StatusLayarMenu.SedangBermain:
+                if (StoryCutsceneAndTutorialManager.IsCutsceneAktif ||
+                    DayCycleEconomyManager.IsOverlayAktif ||
+                    VillageShopSystem.IsShopOpen)
+                {
+                    return;
+                }
                 if (PlayerInventorySystem.IsInventoryOpen)
                 {
                     if (tekanEsc)
@@ -275,12 +285,16 @@ public class GameMenuController : MonoBehaviour
         if (PlayerStats.Instance != null)
         {
             PlayerStats.Instance.ResetSemuaStats();
+            PlayerStats.Instance.ResetGearPasif();
         }
         FlammableTree.ResetCounterApiDipadamkan();
         PeatFire.ResetCounterApiGambutDipadamkan();
         ForestAnimalAI.ResetCounterHewanDiselamatkan();
 
         SetStatusMenu(StatusLayarMenu.SedangBermain, false);
+
+        // Mulai Cutscene Intro (percakapan Kepala Desa & Pemain) sebelum masuk hutan
+        StoryCutsceneAndTutorialManager.PastikanTersedia().MulaiCutsceneIntro();
     }
 
     public void BukaPauseMenu()
@@ -651,7 +665,7 @@ public class GameMenuController : MonoBehaviour
         Text judulGame = BuatTeks(
             card.transform,
             "JudulGame",
-            "EXPI PGIM",
+            "EXTINGUISHERE",
             44,
             FontStyle.Bold,
             TextAnchor.MiddleCenter,
@@ -1176,28 +1190,24 @@ public class GameMenuController : MonoBehaviour
         rt.sizeDelta = ukuran;
 
         Image bg = card.AddComponent<Image>();
-        bg.sprite = _spriteKotakBulat;
-        bg.type = Image.Type.Sliced;
-        bg.color = new Color(0.05f, 0.07f, 0.11f, 0.94f);
+        WoodUiTheme.TerapkanPapanUtama(bg, 0.97f);
 
-        // Strip cahaya aksen di bagian atas kartu
+        // Lis kayu emas hangat di bagian atas papan
         GameObject topAccent = BuatUIObject("TopAccent", card.transform);
         RectTransform rtTop = topAccent.GetComponent<RectTransform>();
         rtTop.anchorMin = new Vector2(0.08f, 1f);
         rtTop.anchorMax = new Vector2(0.92f, 1f);
         rtTop.pivot = new Vector2(0.5f, 1f);
-        rtTop.anchoredPosition = new Vector2(0f, -2f);
+        rtTop.anchoredPosition = new Vector2(0f, -4f);
         rtTop.sizeDelta = new Vector2(0f, 3.5f);
         Image imgTop = topAccent.AddComponent<Image>();
-        imgTop.color = new Color(1.0f, 0.62f, 0.16f, 0.92f);
+        imgTop.color = new Color(1.0f, 0.78f, 0.34f, 0.85f);
         imgTop.raycastTarget = false;
 
         GameObject border = BuatUIObject("CardBorder", card.transform);
         SetStretchPenuh(border.GetComponent<RectTransform>());
         Image imgBorder = border.AddComponent<Image>();
-        imgBorder.sprite = _spriteBorderBulat;
-        imgBorder.type = Image.Type.Sliced;
-        imgBorder.color = new Color(1f, 1f, 1f, 0.14f);
+        WoodUiTheme.TerapkanBingkaiKayu(imgBorder, new Color(0.86f, 0.66f, 0.36f, 0.78f));
         imgBorder.raycastTarget = false;
 
         return card;
@@ -1229,31 +1239,31 @@ public class GameMenuController : MonoBehaviour
 
         if (tombolUtama)
         {
-            warnaNormal = new Color(0.92f, 0.48f, 0.11f, 0.98f);
-            warnaHover = new Color(1.00f, 0.58f, 0.18f, 1.00f);
-            warnaTekan = new Color(0.76f, 0.36f, 0.08f, 1.00f);
-            warnaTeks = Color.white;
-            warnaAksen = new Color(1f, 0.92f, 0.68f, 1f);
+            warnaNormal = new Color(1.00f, 0.78f, 0.42f, 0.98f);
+            warnaHover = new Color(1.00f, 0.88f, 0.56f, 1.00f);
+            warnaTekan = new Color(0.82f, 0.60f, 0.28f, 1.00f);
+            warnaTeks = WoodUiTheme.WarnaTeksKrem;
+            warnaAksen = new Color(1f, 0.92f, 0.62f, 1f);
         }
         else if (tombolBahaya)
         {
-            warnaNormal = new Color(0.24f, 0.09f, 0.11f, 0.92f);
-            warnaHover = new Color(0.42f, 0.13f, 0.16f, 0.98f);
-            warnaTekan = new Color(0.18f, 0.06f, 0.08f, 1.00f);
-            warnaTeks = new Color(1.0f, 0.80f, 0.80f, 0.98f);
-            warnaAksen = new Color(0.96f, 0.30f, 0.32f, 1f);
+            warnaNormal = new Color(0.92f, 0.48f, 0.42f, 0.96f);
+            warnaHover = new Color(1.00f, 0.60f, 0.54f, 1.00f);
+            warnaTekan = new Color(0.72f, 0.34f, 0.30f, 1.00f);
+            warnaTeks = new Color(1.0f, 0.94f, 0.90f, 0.98f);
+            warnaAksen = new Color(1.0f, 0.54f, 0.46f, 1f);
         }
         else
         {
-            warnaNormal = new Color(0.11f, 0.15f, 0.22f, 0.94f);
-            warnaHover = new Color(0.18f, 0.24f, 0.35f, 0.98f);
-            warnaTekan = new Color(0.08f, 0.11f, 0.17f, 1.00f);
-            warnaTeks = new Color(0.93f, 0.96f, 0.99f, 0.98f);
-            warnaAksen = new Color(0.98f, 0.66f, 0.20f, 0.90f);
+            warnaNormal = new Color(0.92f, 0.86f, 0.78f, 0.96f);
+            warnaHover = new Color(1.00f, 0.95f, 0.86f, 1.00f);
+            warnaTekan = new Color(0.76f, 0.68f, 0.58f, 1.00f);
+            warnaTeks = WoodUiTheme.WarnaTeksKrem;
+            warnaAksen = new Color(1.00f, 0.80f, 0.36f, 0.92f);
         }
 
         Image bg = btnObj.AddComponent<Image>();
-        bg.sprite = _spriteKotakBulat;
+        bg.sprite = WoodUiTheme.SpritePapanTombol;
         bg.type = Image.Type.Sliced;
         bg.color = Color.white;
 
@@ -1291,11 +1301,9 @@ public class GameMenuController : MonoBehaviour
         GameObject border = BuatUIObject("Border", btnObj.transform);
         SetStretchPenuh(border.GetComponent<RectTransform>());
         Image imgBorder = border.AddComponent<Image>();
-        imgBorder.sprite = _spriteBorderBulat;
-        imgBorder.type = Image.Type.Sliced;
-        imgBorder.color = tombolUtama
-            ? new Color(1f, 0.88f, 0.55f, 0.45f)
-            : new Color(1f, 1f, 1f, 0.12f);
+        WoodUiTheme.TerapkanBingkaiKayu(imgBorder, tombolUtama
+            ? new Color(1f, 0.86f, 0.46f, 0.72f)
+            : new Color(0.76f, 0.56f, 0.30f, 0.46f));
         imgBorder.raycastTarget = false;
 
         Text lbl = BuatTeks(
@@ -1308,6 +1316,7 @@ public class GameMenuController : MonoBehaviour
             warnaTeks
         );
         SetStretchPenuh(lbl.GetComponent<RectTransform>());
+        WoodUiTheme.TambahBayanganTeks(lbl.gameObject);
         if (tombolUtama) TambahkanOutlineTeks(lbl.gameObject);
 
         // Pasang umpan balik animasi hover & suara hover

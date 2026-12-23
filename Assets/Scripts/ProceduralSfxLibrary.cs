@@ -50,6 +50,16 @@ public static class ProceduralSfxLibrary
     private static AudioClip _pauseBuka;
     private static AudioClip _pauseTutup;
 
+    // Suara masing-masing satwa hutan
+    private static AudioClip _suaraRusa;
+    private static AudioClip _suaraKelinci;
+    private static AudioClip _suaraRubah;
+    private static AudioClip _suaraBurung;
+    private static AudioClip _suaraSerigalaLolong;
+    private static AudioClip _suaraSerigalaGeram;
+    private static AudioClip _suaraBeruangAum;
+    private static AudioClip _suaraBeruangSerang;
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStaticCache()
     {
@@ -84,6 +94,14 @@ public static class ProceduralSfxLibrary
         _uiKembali = null;
         _pauseBuka = null;
         _pauseTutup = null;
+        _suaraRusa = null;
+        _suaraKelinci = null;
+        _suaraRubah = null;
+        _suaraBurung = null;
+        _suaraSerigalaLolong = null;
+        _suaraSerigalaGeram = null;
+        _suaraBeruangAum = null;
+        _suaraBeruangSerang = null;
     }
 
     // =========================================================================
@@ -158,6 +176,31 @@ public static class ProceduralSfxLibrary
     public static AudioClip AmbilUiHover() => _uiHover != null ? _uiHover : (_uiHover = BuatClip("SFX_UI_Hover", SintesisUiHover()));
     public static AudioClip AmbilUiKlik() => _uiKlik != null ? _uiKlik : (_uiKlik = BuatClip("SFX_UI_Click", SintesisUiKlik(false)));
     public static AudioClip AmbilUiKembali() => _uiKembali != null ? _uiKembali : (_uiKembali = BuatClip("SFX_UI_Back", SintesisUiKlik(true)));
+
+    public static AudioClip AmbilSuaraHewan(JenisBinatang jenis, bool agresif = false)
+    {
+        switch (jenis)
+        {
+            case JenisBinatang.Rusa:
+                return _suaraRusa != null ? _suaraRusa : (_suaraRusa = BuatClip("SFX_Animal_Deer", SintesisSuaraRusa()));
+            case JenisBinatang.Kelinci:
+                return _suaraKelinci != null ? _suaraKelinci : (_suaraKelinci = BuatClip("SFX_Animal_Rabbit", SintesisSuaraKelinci()));
+            case JenisBinatang.Rubah:
+                return _suaraRubah != null ? _suaraRubah : (_suaraRubah = BuatClip("SFX_Animal_Fox", SintesisSuaraRubah()));
+            case JenisBinatang.Burung:
+                return _suaraBurung != null ? _suaraBurung : (_suaraBurung = BuatClip("SFX_Animal_Bird", SintesisSuaraBurung()));
+            case JenisBinatang.Serigala:
+                if (agresif)
+                    return _suaraSerigalaGeram != null ? _suaraSerigalaGeram : (_suaraSerigalaGeram = BuatClip("SFX_Animal_WolfGrowl", SintesisGeramanSerigala()));
+                return _suaraSerigalaLolong != null ? _suaraSerigalaLolong : (_suaraSerigalaLolong = BuatClip("SFX_Animal_WolfHowl", SintesisLolonganSerigala()));
+            case JenisBinatang.Beruang:
+                if (agresif)
+                    return _suaraBeruangSerang != null ? _suaraBeruangSerang : (_suaraBeruangSerang = BuatClip("SFX_Animal_BearAttack", SintesisAumanBeruang(true)));
+                return _suaraBeruangAum != null ? _suaraBeruangAum : (_suaraBeruangAum = BuatClip("SFX_Animal_BearRoar", SintesisAumanBeruang(false)));
+            default:
+                return null;
+        }
+    }
     public static AudioClip AmbilPauseBuka() => _pauseBuka != null ? _pauseBuka : (_pauseBuka = BuatClip("SFX_Menu_Open", SintesisPauseToggle(true)));
     public static AudioClip AmbilPauseTutup() => _pauseTutup != null ? _pauseTutup : (_pauseTutup = BuatClip("SFX_Menu_Close", SintesisPauseToggle(false)));
 
@@ -946,6 +989,244 @@ public static class ProceduralSfxLibrary
         }
 
         return hasil;
+    }
+
+    // =========================================================================
+    // SINTESIS SUARA SATWA HUTAN (RUSA, KELINCI, RUBAH, BURUNG, SERIGALA, BERUANG)
+    // =========================================================================
+
+    private static float[] SintesisSuaraRusa()
+    {
+        // Lenguhan lembut & nasal khas rusa hutan (grunt / bleat hangat)
+        int n = Mathf.RoundToInt(0.68f * SampleRate);
+        float[] d = new float[n];
+        System.Random rng = new System.Random(7101);
+        float ph1 = 0f, ph2 = 0f;
+        float lp = 0f;
+
+        for (int i = 0; i < n; i++)
+        {
+            float t = (float)i / SampleRate;
+            float u = (float)i / n;
+            float env = Mathf.Sin(Mathf.PI * Mathf.Pow(u, 0.72f)) * Mathf.Exp(-1.6f * u);
+            float f0 = Mathf.Lerp(265f, 185f, u) + Mathf.Sin(t * 26f) * 9f;
+            ph1 += (2f * Mathf.PI * f0) / SampleRate;
+            ph2 += (2f * Mathf.PI * f0 * 2.02f) / SampleRate;
+
+            float suara = Mathf.Sin(ph1) * 0.62f + Mathf.Sin(ph2) * 0.28f + Mathf.Sin(ph1 * 3f) * 0.12f;
+            float noise = (float)(rng.NextDouble() * 2.0 - 1.0);
+            lp = Mathf.Lerp(lp, noise, 0.14f);
+            d[i] = (suara * 0.85f + lp * 0.25f) * env;
+        }
+
+        RapikanDanNormalisasi(d, 0.80f, 0.025f, 0.10f);
+        return d;
+    }
+
+    private static float[] SintesisSuaraKelinci()
+    {
+        // Cicit halus ganda + ketukan kaki mungil khas kelinci
+        int n = Mathf.RoundToInt(0.42f * SampleRate);
+        float[] d = new float[n];
+        float ph = 0f;
+
+        for (int i = 0; i < n; i++)
+        {
+            float t = (float)i / SampleRate;
+            float env1 = t < 0.13f ? Mathf.Sin(Mathf.PI * (t / 0.13f)) : 0f;
+            float env2 = (t >= 0.19f && t < 0.34f) ? Mathf.Sin(Mathf.PI * ((t - 0.19f) / 0.15f)) * 0.82f : 0f;
+            float env = Mathf.Max(env1, env2);
+
+            float freq = env1 > 0f
+                ? Mathf.Lerp(1180f, 1680f, t / 0.13f)
+                : Mathf.Lerp(1420f, 1120f, Mathf.Clamp01((t - 0.19f) / 0.15f));
+
+            ph += (2f * Mathf.PI * freq) / SampleRate;
+            float chirp = (Mathf.Sin(ph) * 0.78f + Mathf.Sin(ph * 2f) * 0.22f) * env;
+            d[i] = chirp;
+        }
+
+        RapikanDanNormalisasi(d, 0.72f, 0.01f, 0.04f);
+        return d;
+    }
+
+    private static float[] SintesisSuaraRubah()
+    {
+        // Gonggongan tajam pendek ganda khas rubah ("yip-yap!")
+        int n = Mathf.RoundToInt(0.56f * SampleRate);
+        float[] d = new float[n];
+        System.Random rng = new System.Random(7103);
+        float ph = 0f;
+        float lp = 0f;
+
+        for (int i = 0; i < n; i++)
+        {
+            float t = (float)i / SampleRate;
+            float env1 = t < 0.19f ? Mathf.Sin(Mathf.PI * Mathf.Pow(t / 0.19f, 0.65f)) : 0f;
+            float env2 = (t >= 0.26f && t < 0.49f) ? Mathf.Sin(Mathf.PI * Mathf.Pow((t - 0.26f) / 0.23f, 0.65f)) * 0.88f : 0f;
+            float env = Mathf.Max(env1, env2);
+
+            float f = 620f;
+            if (env1 > 0f)
+            {
+                float k = t / 0.19f;
+                f = k < 0.35f ? Mathf.Lerp(540f, 1180f, k / 0.35f) : Mathf.Lerp(1180f, 510f, (k - 0.35f) / 0.65f);
+            }
+            else if (env2 > 0f)
+            {
+                float k = (t - 0.26f) / 0.23f;
+                f = k < 0.30f ? Mathf.Lerp(480f, 1020f, k / 0.30f) : Mathf.Lerp(1020f, 430f, (k - 0.30f) / 0.70f);
+            }
+
+            ph += (2f * Mathf.PI * f) / SampleRate;
+            float raw = Mathf.Sin(ph) * 0.65f + Mathf.Sin(ph * 2f) * 0.25f + Mathf.Sin(ph * 3f) * 0.12f;
+            float noise = (float)(rng.NextDouble() * 2.0 - 1.0);
+            lp = Mathf.Lerp(lp, noise, 0.22f);
+            d[i] = (raw + lp * 0.20f) * env;
+        }
+
+        RapikanDanNormalisasi(d, 0.82f, 0.01f, 0.05f);
+        return d;
+    }
+
+    private static float[] SintesisSuaraBurung()
+    {
+        // Kicauan merdu multi-nada khas burung hutan
+        int n = Mathf.RoundToInt(0.76f * SampleRate);
+        float[] d = new float[n];
+        float ph = 0f;
+
+        for (int i = 0; i < n; i++)
+        {
+            float t = (float)i / SampleRate;
+            float env = 0f;
+            float freq = 2600f;
+
+            if (t < 0.16f)
+            {
+                float k = t / 0.16f;
+                env = Mathf.Sin(Mathf.PI * k);
+                freq = Mathf.Lerp(2350f, 3450f, k);
+            }
+            else if (t >= 0.21f && t < 0.36f)
+            {
+                float k = (t - 0.21f) / 0.15f;
+                env = Mathf.Sin(Mathf.PI * k) * 0.9f;
+                freq = Mathf.Lerp(3300f, 2550f, k) + Mathf.Sin(t * 95f) * 140f;
+            }
+            else if (t >= 0.44f && t < 0.72f)
+            {
+                float k = (t - 0.44f) / 0.28f;
+                env = Mathf.Sin(Mathf.PI * k) * 0.85f;
+                freq = Mathf.Lerp(2700f, 3650f, Mathf.Sin(k * Mathf.PI)) + Mathf.Sin(t * 115f) * 180f;
+            }
+
+            ph += (2f * Mathf.PI * freq) / SampleRate;
+            d[i] = (Mathf.Sin(ph) * 0.82f + Mathf.Sin(ph * 2f) * 0.18f) * env;
+        }
+
+        RapikanDanNormalisasi(d, 0.78f, 0.01f, 0.04f);
+        return d;
+    }
+
+    private static float[] SintesisLolonganSerigala()
+    {
+        // Lolongan serigala memanggil kawanan ("Awoooooo!") naik lalu turun dengan vibrato mistis
+        int n = Mathf.RoundToInt(1.65f * SampleRate);
+        float[] d = new float[n];
+        System.Random rng = new System.Random(7105);
+        float ph = 0f;
+        float lp = 0f;
+
+        for (int i = 0; i < n; i++)
+        {
+            float t = (float)i / SampleRate;
+            float u = (float)i / n;
+
+            float env = u < 0.18f
+                ? Mathf.SmoothStep(0f, 1f, u / 0.18f)
+                : (u > 0.72f ? Mathf.SmoothStep(1f, 0f, (u - 0.72f) / 0.28f) : 1f);
+
+            float pitch;
+            if (u < 0.28f) pitch = Mathf.Lerp(260f, 540f, Mathf.SmoothStep(0f, 1f, u / 0.28f));
+            else if (u < 0.65f) pitch = Mathf.Lerp(540f, 495f, (u - 0.28f) / 0.37f);
+            else pitch = Mathf.Lerp(495f, 310f, (u - 0.65f) / 0.35f);
+
+            float vibrato = Mathf.Sin(t * 29f) * 11f * Mathf.Clamp01(u * 3f);
+            ph += (2f * Mathf.PI * (pitch + vibrato)) / SampleRate;
+
+            float tone = Mathf.Sin(ph) * 0.64f + Mathf.Sin(ph * 2f) * 0.24f + Mathf.Sin(ph * 3f) * 0.10f;
+            float breath = (float)(rng.NextDouble() * 2.0 - 1.0);
+            lp = Mathf.Lerp(lp, breath, 0.12f);
+            d[i] = (tone + lp * 0.18f) * env;
+        }
+
+        RapikanDanNormalisasi(d, 0.90f, 0.04f, 0.18f);
+        return d;
+    }
+
+    private static float[] SintesisGeramanSerigala()
+    {
+        // Geraman & gonggongan agresif serigala saat menyerang
+        int n = Mathf.RoundToInt(0.62f * SampleRate);
+        float[] d = new float[n];
+        System.Random rng = new System.Random(7106);
+        float ph = 0f;
+        float lp = 0f;
+
+        for (int i = 0; i < n; i++)
+        {
+            float t = (float)i / SampleRate;
+            float u = (float)i / n;
+            float env = Mathf.Sin(Mathf.PI * Mathf.Pow(u, 0.55f));
+            float f = Mathf.Lerp(210f, 125f, u) + Mathf.Sin(t * 68f) * 18f;
+            ph += (2f * Mathf.PI * f) / SampleRate;
+
+            float growl = (float)Math.Tanh((Mathf.Sin(ph) * 1.4f + Mathf.Sin(ph * 2.5f) * 0.6f) * 1.6f);
+            float noise = (float)(rng.NextDouble() * 2.0 - 1.0);
+            lp = Mathf.Lerp(lp, noise, 0.28f);
+            d[i] = (growl * 0.68f + lp * 0.42f) * env;
+        }
+
+        RapikanDanNormalisasi(d, 0.90f, 0.015f, 0.08f);
+        return d;
+    }
+
+    private static float[] SintesisAumanBeruang(bool serang)
+    {
+        // Auman berat & menggelegar khas beruang hutan (bass dada + geraman tenggorokan)
+        float durasi = serang ? 0.72f : 1.35f;
+        int n = Mathf.RoundToInt(durasi * SampleRate);
+        float[] d = new float[n];
+        System.Random rng = new System.Random(serang ? 7108 : 7107);
+        float ph1 = 0f, ph2 = 0f;
+        float lp = 0f;
+
+        for (int i = 0; i < n; i++)
+        {
+            float t = (float)i / SampleRate;
+            float u = (float)i / n;
+            float env = u < 0.14f
+                ? Mathf.SmoothStep(0f, 1f, u / 0.14f)
+                : Mathf.Pow(Mathf.Clamp01(1f - (u - 0.14f) / 0.86f), 0.75f);
+
+            float f0 = serang
+                ? Mathf.Lerp(135f, 78f, u) + Mathf.Sin(t * 48f) * 14f
+                : Mathf.Lerp(118f, 68f, u) + Mathf.Sin(t * 36f) * 12f;
+
+            ph1 += (2f * Mathf.PI * f0) / SampleRate;
+            ph2 += (2f * Mathf.PI * f0 * 1.52f) / SampleRate;
+
+            float bass = (float)Math.Tanh((Mathf.Sin(ph1) * 1.5f + Mathf.Sin(ph2) * 0.85f + Mathf.Sin(ph1 * 3f) * 0.45f) * 1.85f);
+            float grit = (float)(rng.NextDouble() * 2.0 - 1.0);
+            lp = Mathf.Lerp(lp, grit, 0.20f);
+
+            float modulasiGeram = 0.75f + 0.25f * Mathf.Sin(t * 42f);
+            d[i] = (bass * 0.72f + lp * 0.44f) * env * modulasiGeram;
+        }
+
+        RapikanDanNormalisasi(d, 0.94f, 0.02f, 0.14f);
+        return d;
     }
 
     private static void RapikanDanNormalisasi(float[] data, float puncakTarget, float fadeInDetik, float fadeOutDetik)

@@ -92,6 +92,9 @@ public class PlayerHotbar : MonoBehaviour
     [SerializeField] private float jangkauanJaring = 4.8f;
     [SerializeField] private float jangkauanEmberAir = 6.5f;
     [SerializeField] private float kekuatanSiramEmberAir = 55f;
+    [SerializeField] private float jarakTembakBius = 40f;
+    [SerializeField] private float konsumsiPeluruBius = 12.5f;
+    [SerializeField] private float jangkauanTali = 4.8f;
 
     public event Action OnHotbarChanged;
     public event Action<int> OnSlotSelected;
@@ -116,9 +119,12 @@ public class PlayerHotbar : MonoBehaviour
 
     private readonly HashSet<FlammableTree> _bufferPohonTerkena = new HashSet<FlammableTree>();
     private readonly HashSet<PeatFire> _bufferGambutTerkena = new HashSet<PeatFire>();
+    private readonly HashSet<ForestAnimalAI> _bufferHewanTerkena = new HashSet<ForestAnimalAI>();
     private float _waktuPeringatanGambutSemprotTerakhir = -999f;
 
     private bool _sedangMenyemprot;
+    private bool _sedangBidikTranquilizer;
+    private float _progresBidik;
     private bool _sedangMengayunTool;
     private bool _efekAyunanSudahDipicu;
     private float _progresAyunan;
@@ -131,7 +137,10 @@ public class PlayerHotbar : MonoBehaviour
     public PeatFire TargetGambutSaatIni => _targetGambutTerdeteksi;
     public ForestAnimalAI TargetBinatangSaatIni => _targetBinatangTerdeteksi;
     public bool SedangMenyemprotApar => _sedangMenyemprot;
+    public bool SedangBidikTranquilizer => _sedangBidikTranquilizer;
+    public float ProgresBidikTranquilizer => _progresBidik;
     public bool SedangMenatapAirUntukEmber => _sedangMenatapSumberAirEmber;
+    public bool PunyaUpgradeNozzleApar { get; set; }
     public bool BisaIsiAirEmberSaatIni
     {
         get
@@ -223,6 +232,8 @@ public class PlayerHotbar : MonoBehaviour
         if (!GameMenuController.IsGameplayActive || PlayerInventorySystem.IsInventoryOpen)
         {
             if (_sedangMenyemprot) HentikanSemprotanApar();
+            _sedangBidikTranquilizer = false;
+            _progresBidik = 0f;
             return;
         }
 
@@ -237,6 +248,8 @@ public class PlayerHotbar : MonoBehaviour
     public void HentikanAksiSaatMenuTerbuka()
     {
         HentikanSemprotanApar();
+        _sedangBidikTranquilizer = false;
+        _progresBidik = 0f;
         _sedangMengayunTool = false;
         WorldMapSystem.Instance?.TutupPetaJikaTerbuka(false);
         ResetPoseToolAktif();
@@ -258,6 +271,8 @@ public class PlayerHotbar : MonoBehaviour
         }
 
         HentikanSemprotanApar();
+        _sedangBidikTranquilizer = false;
+        _progresBidik = 0f;
         _sedangMengayunTool = false;
         WorldMapSystem.Instance?.TutupPetaJikaTerbuka(false);
 
@@ -276,10 +291,61 @@ public class PlayerHotbar : MonoBehaviour
 
         indexSlotAktif = 0;
         _targetPickupTerdeteksi = null;
+        PunyaUpgradeNozzleApar = false;
         SinkronisasiObjekDiTangan();
 
         OnSlotSelected?.Invoke(indexSlotAktif);
         OnHotbarChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Menghapus seluruh peralatan di Hotbar, Tas Inventory, serta upgrade alat (dipakai saat tersesat di hutan jam 19:00).
+    /// </summary>
+    public void KosongkanSemuaGearDanInventory()
+    {
+        ResetHotbarKosongAwal();
+        PlayerInventorySystem.Instance?.ResetInventorySesiBaru();
+        if (PlayerStats.Instance != null)
+        {
+            PlayerStats.Instance.ResetGearPasif();
+        }
+    }
+
+    /// <summary>
+    /// Menambahkan item hasil pembelian dari Toko Desa langsung ke Hotbar / Tas Inventory pemain.
+    /// </summary>
+    public bool TambahItemDariShop(JenisItemTangan jenis, string nama, Color warna, bool gunakanMuatan, float muatanMaksItem = 100f)
+    {
+        GameObject root = new GameObject($"ShopItem_{jenis}");
+        GameObject model3D = ProceduralHandToolsBuilder.BuatModel3DTool(jenis, root.transform);
+        Vector3 fppPos = new Vector3(0.02f, -0.08f, 0.12f);
+        Vector3 fppRot = new Vector3(0f, 180f, 0f);
+        if (model3D != null)
+        {
+            fppPos = model3D.transform.localPosition;
+            fppRot = model3D.transform.localRotation.eulerAngles;
+        }
+
+        PickupableItem pickup = root.AddComponent<PickupableItem>();
+        pickup.namaItem = nama;
+        pickup.jenisItem = jenis;
+        pickup.warnaIkon = warna;
+        pickup.adalahCollectible = false;
+        pickup.gunakanMuatan = gunakanMuatan;
+        pickup.muatanMaks = Mathf.Max(1f, muatanMaksItem);
+        pickup.muatanAwal = pickup.muatanMaks;
+        pickup.posisiGenggamLokal = fppPos;
+        pickup.rotasiGenggamEuler = fppRot;
+        pickup.gunakanSkalaGenggamEksak = true;
+        pickup.skalaGenggamLokal = Vector3.one;
+        pickup.visualModelAlat = model3D != null ? model3D.transform : null;
+
+        bool berhasil = TambahItemKeSlotKosong(pickup);
+        if (!berhasil)
+        {
+            Destroy(root);
+        }
+        return berhasil;
     }
 
     public int CariIndexSlotBerdasarkanJenis(JenisItemTangan jenis)
@@ -427,6 +493,8 @@ public class PlayerHotbar : MonoBehaviour
             return;
 
         HentikanSemprotanApar();
+        _sedangBidikTranquilizer = false;
+        _progresBidik = 0f;
         ResetPoseToolAktif();
         _sedangMengayunTool = false;
 
@@ -596,6 +664,10 @@ public class PlayerHotbar : MonoBehaviour
                 return $"Masuk ke Slot [{nomorSlot}]  •  Klik Kiri untuk memulihkan +45 Health";
             case JenisItemTangan.TabungOksigen:
                 return $"Masuk ke Slot [{nomorSlot}]  •  Klik Kiri untuk isi +65 Oksigen & jernihkan pandangan";
+            case JenisItemTangan.Tranquilizer:
+                return $"Masuk ke Slot [{nomorSlot}]  •  Tahan Klik Kanan bidik (ADS), Klik Kiri tembak bius";
+            case JenisItemTangan.Tali:
+                return $"Masuk ke Slot [{nomorSlot}]  •  Klik Kiri / [E] mengikat hewan buas yang terbius";
             default:
                 return $"Tersimpan di Slot Tangan [{nomorSlot}]";
         }
@@ -1006,8 +1078,35 @@ public class PlayerHotbar : MonoBehaviour
             }
             else if (_targetBinatangTerdeteksi != null)
             {
-                _targetBinatangTerdeteksi.Selamatkan();
-                _targetBinatangTerdeteksi = null;
+                SlotTanganData slotSaatIni = SlotAktif;
+                if (_targetBinatangTerdeteksi.adalahHewanBuas)
+                {
+                    if (slotSaatIni != null &&
+                        !slotSaatIni.IsKosong &&
+                        slotSaatIni.jenisItem == JenisItemTangan.Tali)
+                    {
+                        if (_targetBinatangTerdeteksi.TangkapDenganTali())
+                        {
+                            _targetBinatangTerdeteksi = null;
+                        }
+                    }
+                    else
+                    {
+                        _targetBinatangTerdeteksi.Selamatkan(false);
+                    }
+                }
+                else
+                {
+                    bool sedangPegangJaring = slotSaatIni != null &&
+                                              !slotSaatIni.IsKosong &&
+                                              slotSaatIni.jenisItem == JenisItemTangan.Jaring;
+                    if (_targetBinatangTerdeteksi.Selamatkan(sedangPegangJaring))
+                    {
+                        MainkanPartikelSapuanJaring();
+                        GameAudioManager.Instance?.MainkanSapuanJaring();
+                        _targetBinatangTerdeteksi = null;
+                    }
+                }
             }
         }
         else if (tekanJatuh)
@@ -1057,21 +1156,31 @@ public class PlayerHotbar : MonoBehaviour
         if (!GameMenuController.BolehGunakanAlatTangan)
         {
             HentikanSemprotanApar();
+            _sedangBidikTranquilizer = false;
+            _progresBidik = 0f;
             return;
         }
 
         bool tahanKlikKiri = Input.GetMouseButton(0);
         bool klikKiriSekali = Input.GetMouseButtonDown(0);
+        bool tahanKlikKanan = Input.GetMouseButton(1);
 
 #if ENABLE_INPUT_SYSTEM
         if (Mouse.current != null)
         {
             if (!tahanKlikKiri) tahanKlikKiri = Mouse.current.leftButton.isPressed;
             if (!klikKiriSekali) klikKiriSekali = Mouse.current.leftButton.wasPressedThisFrame;
+            if (!tahanKlikKanan) tahanKlikKanan = Mouse.current.rightButton.isPressed;
         }
 #endif
 
         SlotTanganData slot = SlotAktif;
+        bool bolehBidik = slot != null && !slot.IsKosong && slot.jenisItem == JenisItemTangan.Tranquilizer;
+        _sedangBidikTranquilizer = bolehBidik && tahanKlikKanan;
+        float targetBidik = _sedangBidikTranquilizer ? 1f : 0f;
+        _progresBidik = Mathf.Lerp(_progresBidik, targetBidik, 1f - Mathf.Exp(-14f * dt));
+        if (Mathf.Abs(_progresBidik - targetBidik) < 0.002f) _progresBidik = targetBidik;
+
         if (slot == null || slot.IsKosong)
         {
             HentikanSemprotanApar();
@@ -1151,6 +1260,39 @@ public class PlayerHotbar : MonoBehaviour
                 break;
             }
 
+            case JenisItemTangan.Tranquilizer:
+            {
+                HentikanSemprotanApar();
+                bool adaPeluru = !slot.gunakanMuatan || slot.muatan >= konsumsiPeluruBius - 0.01f;
+                if (klikKiriSekali && !_sedangMengayunTool)
+                {
+                    if (adaPeluru)
+                    {
+                        MulaiAyunanTool(JenisItemTangan.Tranquilizer, 0.32f);
+                    }
+                    else
+                    {
+                        PlayerHUD.Instance?.TampilkanNotifikasiCollectible(
+                            "PELURU BIUS HABIS!",
+                            "Tranquilizer kosong — tidak ada isi ulang",
+                            new Color(0.96f, 0.24f, 0.34f, 1f),
+                            2.4f
+                        );
+                    }
+                }
+                break;
+            }
+
+            case JenisItemTangan.Tali:
+            {
+                HentikanSemprotanApar();
+                if (klikKiriSekali && !_sedangMengayunTool)
+                {
+                    MulaiAyunanTool(JenisItemTangan.Tali, 0.46f);
+                }
+                break;
+            }
+
             default:
             {
                 HentikanSemprotanApar();
@@ -1222,10 +1364,33 @@ public class PlayerHotbar : MonoBehaviour
             return;
         }
 
+        // Hitung pose dasar aktif (blending hip-fire -> Aim Down Sight untuk Tranquilizer)
+        Vector3 posDasarAktif = slot.posLokalDasar;
+        Quaternion rotDasarAktif = slot.rotLokalDasar;
+        float skalaRecoilAds = 1f;
+        if (slot.jenisItem == JenisItemTangan.Tranquilizer && _progresBidik > 0.001f && _mainCamera != null && tr.parent != null)
+        {
+            float sAds = Mathf.SmoothStep(0f, 1f, _progresBidik);
+            Vector3 adsWorldPos = _mainCamera.transform.TransformPoint(new Vector3(0f, -0.048f, 0.25f));
+            Vector3 adsLocalPos = tr.parent.InverseTransformPoint(adsWorldPos);
+            Quaternion adsLocalRot = Quaternion.Inverse(tr.parent.rotation) * _mainCamera.transform.rotation;
+            posDasarAktif = Vector3.Lerp(slot.posLokalDasar, adsLocalPos, sAds);
+            rotDasarAktif = Quaternion.Slerp(slot.rotLokalDasar, adsLocalRot, sAds);
+            skalaRecoilAds = Mathf.Lerp(1f, 0.55f, sAds);
+        }
+
         if (!_sedangMengayunTool)
         {
-            tr.localPosition = Vector3.Lerp(tr.localPosition, slot.posLokalDasar, 1f - Mathf.Exp(-16f * dt));
-            tr.localRotation = Quaternion.Slerp(tr.localRotation, slot.rotLokalDasar, 1f - Mathf.Exp(-16f * dt));
+            if (slot.jenisItem == JenisItemTangan.Tranquilizer && _progresBidik > 0.001f)
+            {
+                tr.localPosition = posDasarAktif;
+                tr.localRotation = rotDasarAktif;
+            }
+            else
+            {
+                tr.localPosition = Vector3.Lerp(tr.localPosition, posDasarAktif, 1f - Mathf.Exp(-16f * dt));
+                tr.localRotation = Quaternion.Slerp(tr.localRotation, rotDasarAktif, 1f - Mathf.Exp(-16f * dt));
+            }
             return;
         }
 
@@ -1332,6 +1497,66 @@ public class PlayerHotbar : MonoBehaviour
             {
                 _efekAyunanSudahDipicu = true;
                 EksekusiEfekEmberAir(slot);
+            }
+        }
+        else if (_jenisAyunanAktif == JenisItemTangan.Tranquilizer)
+        {
+            Vector3 offsetPos;
+            Quaternion offsetRot;
+
+            if (t < 0.2f)
+            {
+                float k = Mathf.SmoothStep(0f, 1f, t / 0.2f);
+                offsetPos = Vector3.Lerp(Vector3.zero, new Vector3(0f, 0.015f, -0.05f) * skalaRecoilAds, k);
+                offsetRot = Quaternion.Euler(Mathf.Lerp(0f, -12f * skalaRecoilAds, k), 0f, 0f);
+            }
+            else
+            {
+                float k = Mathf.SmoothStep(0f, 1f, (t - 0.2f) / 0.8f);
+                offsetPos = Vector3.Lerp(new Vector3(0f, 0.015f, -0.05f) * skalaRecoilAds, Vector3.zero, k);
+                offsetRot = Quaternion.Euler(Mathf.Lerp(-12f * skalaRecoilAds, 0f, k), 0f, 0f);
+            }
+
+            tr.localPosition = posDasarAktif + offsetPos;
+            tr.localRotation = rotDasarAktif * offsetRot;
+
+            if (!_efekAyunanSudahDipicu)
+            {
+                _efekAyunanSudahDipicu = true;
+                EksekusiTembakBius(slot);
+            }
+        }
+        else if (_jenisAyunanAktif == JenisItemTangan.Tali)
+        {
+            Vector3 offsetPos;
+            Quaternion offsetRot;
+
+            if (t < 0.3f)
+            {
+                float k = Mathf.SmoothStep(0f, 1f, t / 0.3f);
+                offsetPos = Vector3.Lerp(Vector3.zero, new Vector3(0.04f, 0.08f, -0.04f), k);
+                offsetRot = Quaternion.Euler(Mathf.Lerp(0f, -30f, k), Mathf.Lerp(0f, 10f, k), 0f);
+            }
+            else if (t < 0.6f)
+            {
+                float k = Mathf.SmoothStep(0f, 1f, (t - 0.3f) / 0.3f);
+                offsetPos = Vector3.Lerp(new Vector3(0.04f, 0.08f, -0.04f), new Vector3(-0.02f, -0.02f, 0.18f), k);
+                offsetRot = Quaternion.Euler(Mathf.Lerp(-30f, 35f, k), Mathf.Lerp(10f, -10f, k), 0f);
+            }
+            else
+            {
+                float k = Mathf.SmoothStep(0f, 1f, (t - 0.6f) / 0.4f);
+                offsetPos = Vector3.Lerp(new Vector3(-0.02f, -0.02f, 0.18f), Vector3.zero, k);
+                offsetRot = Quaternion.Euler(Mathf.Lerp(35f, 0f, k), Mathf.Lerp(-10f, 0f, k), 0f);
+            }
+
+            tr.localPosition = slot.posLokalDasar + offsetPos;
+            tr.localRotation = slot.rotLokalDasar * offsetRot;
+
+            if (!_efekAyunanSudahDipicu && t >= 0.45f)
+            {
+                _efekAyunanSudahDipicu = true;
+                EksekusiEfekTali();
             }
         }
 
@@ -1565,7 +1790,7 @@ public class PlayerHotbar : MonoBehaviour
             ForestAnimalAI hewan = kena[i].GetComponentInParent<ForestAnimalAI>();
             if (hewan != null && !hewan.SudahDiselamatkan)
             {
-                if (hewan.Selamatkan())
+                if (hewan.Selamatkan(true))
                 {
                     break;
                 }
@@ -1631,6 +1856,7 @@ public class PlayerHotbar : MonoBehaviour
         Vector3 arah = _mainCamera.transform.forward;
         _bufferPohonTerkena.Clear();
         _bufferGambutTerkena.Clear();
+        _bufferHewanTerkena.Clear();
 
         RaycastHit[] hits = Physics.SphereCastAll(asal, 1.45f, arah, jangkauanEmberAir, ~0, QueryTriggerInteraction.Collide);
         for (int i = 0; i < hits.Length; i++)
@@ -1648,6 +1874,86 @@ public class PlayerHotbar : MonoBehaviour
             if (gambut != null && !gambut.IsPadam && _bufferGambutTerkena.Add(gambut))
             {
                 gambut.PadamkanGambut(kekuatanSiramEmberAir, alatAktif);
+            }
+
+            ForestAnimalAI hewan = col.GetComponentInParent<ForestAnimalAI>();
+            if (hewan != null && hewan.adalahHewanBuas && _bufferHewanTerkena.Add(hewan))
+            {
+                hewan.UsirDenganAir(transform.position, 6f);
+            }
+        }
+    }
+
+    private void EksekusiTembakBius(SlotTanganData slot)
+    {
+        if (_mainCamera == null) return;
+
+        if (slot != null && slot.gunakanMuatan)
+        {
+            slot.muatan = Mathf.Max(0f, slot.muatan - konsumsiPeluruBius);
+            if (slot.sumberPickup != null)
+            {
+                slot.sumberPickup.muatanAwal = slot.muatan;
+            }
+            OnHotbarChanged?.Invoke();
+        }
+
+        Ray ray = new Ray(_mainCamera.transform.position, _mainCamera.transform.forward);
+        RaycastHit[] hits = Physics.SphereCastAll(ray, 0.3f, jarakTembakBius, ~0, QueryTriggerInteraction.Collide);
+
+        ForestAnimalAI hewanTerdekat = null;
+        float jarakHewanTerdekat = float.MaxValue;
+        float jarakPenghalangTerdekat = float.MaxValue;
+
+        for (int i = 0; i < hits.Length; i++)
+        {
+            Collider col = hits[i].collider;
+            if (col == null || col.transform.IsChildOf(transform)) continue;
+
+            float d = hits[i].distance;
+            ForestAnimalAI hewan = col.GetComponentInParent<ForestAnimalAI>();
+            if (hewan != null)
+            {
+                if (!hewan.SudahDiselamatkan && d < jarakHewanTerdekat)
+                {
+                    jarakHewanTerdekat = d;
+                    hewanTerdekat = hewan;
+                }
+                continue;
+            }
+
+            if (!col.isTrigger && col.GetComponentInParent<PickupableItem>() == null)
+            {
+                if (d < jarakPenghalangTerdekat)
+                {
+                    jarakPenghalangTerdekat = d;
+                }
+            }
+        }
+
+        if (hewanTerdekat != null && jarakHewanTerdekat < jarakPenghalangTerdekat)
+        {
+            hewanTerdekat.Bius();
+        }
+    }
+
+    private void EksekusiEfekTali()
+    {
+        if (_mainCamera == null) return;
+
+        MainkanPartikelSapuanJaring();
+        GameAudioManager.Instance?.MainkanSapuanJaring();
+
+        Vector3 pusat = _mainCamera.transform.position + _mainCamera.transform.forward * 2.4f;
+        Collider[] kena = Physics.OverlapSphere(pusat, jangkauanTali * 0.55f, ~0, QueryTriggerInteraction.Collide);
+
+        for (int i = 0; i < kena.Length; i++)
+        {
+            ForestAnimalAI hewan = kena[i].GetComponentInParent<ForestAnimalAI>();
+            if (hewan != null && !hewan.SudahDiselamatkan)
+            {
+                hewan.TangkapDenganTali();
+                break;
             }
         }
     }
@@ -1820,9 +2126,12 @@ public class PlayerHotbar : MonoBehaviour
             }
         }
 
+        float faktorKonsumsi = PunyaUpgradeNozzleApar ? 0.75f : 1.0f;
+        float kekuatanEfektif = kekuatanPadamAparPerDetik * (PunyaUpgradeNozzleApar ? 1.45f : 1.0f);
+
         if (slot.gunakanMuatan && konsumsiBusaPerDetik > 0f)
         {
-            slot.muatan = Mathf.Max(0f, slot.muatan - konsumsiBusaPerDetik * dt);
+            slot.muatan = Mathf.Max(0f, slot.muatan - konsumsiBusaPerDetik * faktorKonsumsi * dt);
         }
 
         Vector3 asal = _mainCamera.transform.position;
@@ -1830,6 +2139,7 @@ public class PlayerHotbar : MonoBehaviour
         bool mengenaiApiAktif = false;
         _bufferPohonTerkena.Clear();
         _bufferGambutTerkena.Clear();
+        _bufferHewanTerkena.Clear();
 
         RaycastHit[] hits = Physics.SphereCastAll(asal, radiusSemprotApar, arah, jarakSemprotApar, ~0, QueryTriggerInteraction.Collide);
         for (int i = 0; i < hits.Length; i++)
@@ -1841,7 +2151,7 @@ public class PlayerHotbar : MonoBehaviour
             if (pohon != null && pohon.IsTerbakar && _bufferPohonTerkena.Add(pohon))
             {
                 mengenaiApiAktif = true;
-                pohon.Padamkan(kekuatanPadamAparPerDetik * dt, alatAktif);
+                pohon.Padamkan(kekuatanEfektif * dt, alatAktif);
             }
 
             PeatFire gambut = col.GetComponentInParent<PeatFire>();
@@ -1850,13 +2160,19 @@ public class PlayerHotbar : MonoBehaviour
                 if (gambut.sudahDigali)
                 {
                     mengenaiApiAktif = true;
-                    gambut.PadamkanGambut(kekuatanPadamAparPerDetik * dt, alatAktif);
+                    gambut.PadamkanGambut(kekuatanEfektif * dt, alatAktif);
                 }
                 else if (klikAwalFrameIni || (Time.time - _waktuPeringatanGambutSemprotTerakhir >= 0.9f))
                 {
                     _waktuPeringatanGambutSemprotTerakhir = Time.time;
-                    gambut.PadamkanGambut(kekuatanPadamAparPerDetik * dt, alatAktif);
+                    gambut.PadamkanGambut(kekuatanEfektif * dt, alatAktif);
                 }
+            }
+
+            ForestAnimalAI hewan = col.GetComponentInParent<ForestAnimalAI>();
+            if (hewan != null && hewan.adalahHewanBuas && _bufferHewanTerkena.Add(hewan))
+            {
+                hewan.UsirDenganAir(transform.position, 4.5f);
             }
         }
 
